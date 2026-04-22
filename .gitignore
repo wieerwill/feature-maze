@@ -1,0 +1,6 @@
+/target
+/result
+.direnv
+.DS_Store
+ai/context/*.md
+ai/context/*.txt
