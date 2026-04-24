@@ -44,10 +44,10 @@
             vulkan-loader
             wayland
             libxkbcommon
-            xorg.libX11
-            xorg.libXcursor
-            xorg.libXi
-            xorg.libXrandr
+            libX11
+            libXcursor
+            libXi
+            libXrandr
           ]
         );
       in
@@ -82,6 +82,18 @@
             ]
             ++ linuxLibs;
 
+          LD_LIBRARY_PATH =
+            pkgs.lib.makeLibraryPath [
+              pkgs.vulkan-loader
+              pkgs.libxkbcommon
+              pkgs.wayland
+
+              pkgs.xorg.libX11
+              pkgs.xorg.libXcursor
+              pkgs.xorg.libXi
+              pkgs.xorg.libXrandr
+            ]
+            + ":/run/opengl-driver/lib";
           shellHook = ''
             export RUST_SRC_PATH="${rustToolchain}/lib/rustlib/src/rust/library"
             export LIBCLANG_PATH="${pkgs.llvmPackages.libclang.lib}/lib"
