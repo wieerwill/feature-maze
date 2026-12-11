@@ -11,6 +11,8 @@ nix develop
 cargo run
 ```
 
+The dev shell starts your configured login shell when available, so its usual startup files, aliases, and tools are loaded alongside the Nix development tools. The shell is not installed by this flake. Non-interactive commands such as `nix develop -c just context` continue to run directly in the development environment.
+
 On macOS, install Xcode Command Line Tools if needed:
 
 ```bash

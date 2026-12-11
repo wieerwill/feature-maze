@@ -102,6 +102,20 @@
             echo "Bevy Rust shell ready"
             echo "rustc: $(rustc --version)"
             echo "cargo: $(cargo --version)"
+
+            if [[ $- == *i* ]]; then
+              user_shell=""
+              if [ "$(uname)" = "Darwin" ] && command -v dscl >/dev/null 2>&1; then
+                user_shell="$(dscl . -read "/Users/$USER" UserShell 2>/dev/null | sed 's/^UserShell: //')"
+              elif command -v getent >/dev/null 2>&1; then
+                user_shell="$(getent passwd "$USER" 2>/dev/null | cut -d: -f7)"
+              fi
+
+              if [ -n "$user_shell" ] && [ -x "$user_shell" ]; then
+                export SHELL="$user_shell"
+                exec "$user_shell" -l
+              fi
+            fi
           '';
         };
       in
