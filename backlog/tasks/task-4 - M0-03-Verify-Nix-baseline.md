@@ -1,9 +1,11 @@
 ---
 id: TASK-4
 title: M0-03 - Verify Nix baseline
-status: To Do
-assignee: []
+status: Done
+assignee:
+  - '@codex'
 created_date: '2026-12-11T22:09:30Z'
+updated_date: '2026-12-11T22:34:48Z'
 labels:
   - seed-M0-03
   - priority-P0
@@ -18,6 +20,8 @@ dependencies:
 documentation:
   - requirements.md
   - README.md
+modified_files:
+  - backlog/tasks/task-4 - M0-03-Verify-Nix-baseline.md
 priority: high
 type: task
 ordinal: 3000
@@ -50,7 +54,34 @@ Boundary: Implement only the steps above. Referenced requirements may be complet
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Exact baseline failures recorded.
-- [ ] #2 no silent version changes.
-- [ ] #3 existing optional tools remain available as documented.
+- [x] #1 Exact baseline failures recorded.
+- [x] #2 no silent version changes.
+- [x] #3 existing optional tools remain available as documented.
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Verify the pinned Nix shell versions, required and optional tools, and prerequisite script without modifying configuration.
+2. Run baseline formatting, check, clippy, and workspace tests in the documented order; capture exact exit results.
+3. Record tool availability, any failures, and confirm dependency/toolchain files were not changed; verify each acceptance criterion.
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Nix baseline verification (2026-12-11):
+- `nix develop` reports rustc 1.100.1 (20ddd0171 2026-11-25) and cargo 1.100.1 (3acc79c0c 2026-11-05); `backlog --version` is 1.57.4; `just --version` is 1.59.0.
+- `just --list` exposes run, watch, check, test, nextest, lint, release, context, AI commands, and tree.
+- `bash ./scripts/check-requirements.sh --mode nix-shell`: exit 0, `requirements check: OK`; cargo, rustc, just, rg, fd, tree, cargo-watch, cargo-nextest and Xcode Command Line Tools detected. Generated project context is absent as expected.
+- `nix develop .#assets` exposes convert (ImageMagick 7.1.2-36), pngquant 3.0.3, and ffmpeg 9.0.2 from Nix store paths.
+- `cargo fmt --all -- --check`: exit 0. `cargo check --locked`: exit 0. `cargo clippy --workspace --all-targets --all-features -- -D warnings`: exit 0, no issues. `cargo test --workspace --locked`: exit 0, 0 tests in 1 suite.
+- No baseline failures observed in these commands. Tiled is available at `/opt/homebrew/bin/tiled` through host PATH but is not declared in flake.nix; this is recorded for M0-05.
+- `git status --short` shows only the three active/completed Backlog task records. Cargo manifests/lock, flake, source, and other project files are unchanged. No dependency or toolchain versions were changed.
+<!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Verified the existing Nix baseline without changing project dependencies or toolchain versions. Prerequisite, formatting, locked check, Clippy, and workspace test commands passed; optional asset tools remain available. No baseline failures were found; the test suite currently contains zero tests. Tiled remains host-provided and not in the Nix flake.
+<!-- SECTION:FINAL_SUMMARY:END -->

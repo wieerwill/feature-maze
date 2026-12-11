@@ -45,6 +45,27 @@
 
         backlogPackage = backlog-md.packages.${system}.default;
 
+        tiledPackage =
+          if pkgs.stdenv.hostPlatform.isLinux then
+            pkgs.tiled
+          else
+            pkgs.stdenvNoCC.mkDerivation {
+              pname = "tiled";
+              version = "1.12.2";
+              src = pkgs.fetchurl {
+                url = "https://github.com/mapeditor/tiled/releases/download/v1.12.2/Tiled-1.12.2_macOS-13+.zip";
+                sha256 = "75712ec3a892701a9b2b7a12e44d636a1dbbe4caa6bb8bba729e697bd8a80433";
+              };
+              nativeBuildInputs = [ pkgs.unzip pkgs.makeWrapper ];
+              dontUnpack = true;
+              installPhase = ''
+                mkdir -p "$out/Applications" "$out/bin"
+                unzip "$src" -d "$out/Applications"
+                makeWrapper "$out/Applications/Tiled.app/Contents/MacOS/Tiled" "$out/bin/tiled"
+              '';
+              meta.platforms = pkgs.lib.platforms.darwin;
+            };
+
         linuxLibs = lib.optionals pkgs.stdenv.hostPlatform.isLinux (
           with pkgs;
           [
@@ -67,6 +88,7 @@
           cmake
           git
           just
+          tiledPackage
           backlogPackage
           neovim
           bacon

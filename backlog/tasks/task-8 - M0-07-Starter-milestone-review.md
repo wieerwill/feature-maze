@@ -1,9 +1,11 @@
 ---
 id: TASK-8
 title: M0-07 - Starter milestone review
-status: To Do
-assignee: []
+status: Done
+assignee:
+  - '@codex'
 created_date: '2026-12-11T22:09:40Z'
+updated_date: '2026-12-11T23:20:33Z'
 labels:
   - seed-M0-07
   - priority-P0
@@ -56,7 +58,34 @@ Boundary: Implement only the steps above. Referenced requirements may be complet
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 M0 gate evidence complete.
-- [ ] #2 unresolved compatibility blocks downstream.
-- [ ] #3 human review recorded.
+- [x] #1 M0 gate evidence complete.
+- [x] #2 unresolved compatibility blocks downstream.
+- [x] #3 human review recorded.
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Review M0 task completion, dependency compatibility, Nix tooling, source attribution, and scoped diff. 2. Rerun locked formatting, build, check, clippy, and test verification in the existing Nix shell. 3. Record verified evidence and human acceptance before entering M1.
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+M0 gate review:
+- TASK-2 through TASK-7 are Done; their acceptance criteria are all checked. The M0 task list confirms 2/2, 4/4, 3/3, 3/3, 3/3, and 4/4 respectively.
+- Reverified in nix develop: Rust/Cargo 1.100.1, Tiled 1.12.2, locked Cargo metadata, and the workspace dependency tree reports only bevy v0.20.1. bevy_ecs_tiled is pinned to 0.16.0; its Tiled and Bevy 0.20 integration builds successfully.
+- cargo fmt --all, cargo check --locked, cargo clippy --workspace --all-targets --all-features -- -D warnings, cargo test --workspace --locked (1 passed), cargo build --release --no-default-features --locked, and git diff --check all passed.
+- Nix Tiled packaging works on this aarch64-darwin host; the Linux shell selects the locked nixpkgs package. The existing Nix tools and workflow remain in the flake.
+- Starter source attribution is retained in README.md and assets/fixtures/README.md. No upstream source/artwork or human-authored production level was copied or modified.
+- No unresolved Bevy or Tiled compatibility issue was found. The native app opened and logged the fixture MapCreated property. Screenshot capture is unavailable in this environment (screencapture reported could not create image from display).
+- Human review is still required by acceptance criterion 3. Keep M1 blocked at this gate until the user records approval.
+
+User acceptance: the user explicitly granted human acceptance for TASK-8 and the M0 gate. Acceptance criterion 3 is satisfied; M0 is approved to continue into M1.
+<!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+M0 technical evidence was reverified: Rust/Cargo 1.100.1, Tiled 1.12.2, only Bevy 0.20.1 in the locked graph, and format, check, clippy, test, release build, metadata, and diff checks passed. User human acceptance for TASK-8 and the M0 gate was recorded; all acceptance criteria are satisfied.
+<!-- SECTION:FINAL_SUMMARY:END -->
