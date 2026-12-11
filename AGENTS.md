@@ -76,6 +76,8 @@ Read when useful:
 - `docs/ai/bevy-project-patterns.md`
 - `docs/ai/bevy-debug-playbook.md`
 - `docs/ai/workshop-scope.md`
+- `docs/ai/pixel-art-game-rules.md` when working on pixel-art visuals or presentation
+- `.agents/skills/pixel-art-game/SKILL.md` when the user requests pixel-art game work
 - `ai/context/project-context.md`
 
 `ai/context/project-context.md` is generated and ignored. Do not edit it by hand. Refresh it with `just context` after source or documentation changes and before context-heavy prompts.
