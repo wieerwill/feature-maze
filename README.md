@@ -1,6 +1,6 @@
 # Bevy Nix Template
 
-Rust `1.100.1` and Bevy `0.20.1`. This game-free starter boots a window and a `Camera2d`.
+Rust `1.100.1` and Bevy `0.20.1`. This starter currently runs the `bevy_ecs_tiled` top-down demo with local maps, sprites, and a highlight shader in `assets/demo_topdown/`.
 
 ## Start
 
@@ -27,7 +27,7 @@ bash ./scripts/check-requirements.sh --mode native
 
 ## Plan, Code, Verify
 
-Read `AGENTS.md` for project rules and `docs/ai/` for Bevy references. Keep the starter focused on requested changes; it contains no game mechanics by default.
+Read `AGENTS.md` for project rules and `docs/ai/` for Bevy references. See `src/README.md` for the demo's components and controls.
 
 Run the app while working:
 
@@ -35,6 +35,8 @@ Run the app while working:
 cargo run
 cargo watch -x run
 ```
+
+Manually check that the outdoor map and player appear, hovering highlights a tile, and left-clicking moves the player. Click a crate to break it, walk onto a button to open its matching gates, and use the house door to switch maps. Run `cargo run --features debug` and press `F1` to toggle the optional inspector.
 
 After Rust edits, run these checks in order:
 

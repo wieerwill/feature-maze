@@ -6,9 +6,13 @@ edition = "2024"
 [features]
 default = ["dev-dynamic-linking"]
 dev-dynamic-linking = ["bevy/dynamic_linking"]
+debug = ["dep:bevy-inspector-egui"]
+wasm = ["bevy_ecs_tiled/wasm"]
 
 [dependencies]
 bevy = "0.20.1"
+bevy_ecs_tiled = { version = "0.16.1", features = ["user_properties"] }
+bevy-inspector-egui = { version = "0.38", optional = true }
 
 # Fast enough in dev, not awful to iterate.
 [profile.dev]
