@@ -1,8 +1,9 @@
-# Bevy Game Project Rules
+# Bevy Nix Template Agent Instructions
 
 ## Mission
 
-Build game features fast, but keep code clean enough to survive workshop iteration.
+Keep this repository a game-free Bevy and Nix starter. Add gameplay only when the user asks for it.
+Use the README as the canonical quickstart and verification workflow.
 Target stack:
 
 - Rust `1.100.1`
@@ -76,6 +77,23 @@ Read when useful:
 - `docs/ai/bevy-debug-playbook.md`
 - `docs/ai/workshop-scope.md`
 - `ai/context/project-context.md`
+
+`ai/context/project-context.md` is generated and ignored. Do not edit it by hand. Refresh it with `just context` after source or documentation changes and before context-heavy prompts.
+
+## Repository map
+
+- `AGENTS.md`: project rules and architecture guidance
+- `Cargo.toml`: package, Bevy dependency, and build features
+- `flake.nix`: Nix development shells
+- `justfile`: common project commands
+- `.opencode/opencode.json`: OpenCode commands and instructions
+- `ai/scripts/`: context generation and optional local Llama scripts
+- `docs/ai/`: Bevy design and debugging references
+- `src/main.rs`: app entrypoint; opens a 1280x720 window and spawns `Camera2d`
+
+## AI workflow
+
+- Local Llama scripts need host-installed `llama-cli` and a local model. See the README for setup details.
 
 <!-- BACKLOG.MD GUIDELINES START -->
 <!-- backlog.md-instructions-version: 1.57.4 -->
