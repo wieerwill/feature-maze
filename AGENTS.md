@@ -1,8 +1,8 @@
-# Bevy Nix Template Agent Instructions
+# GameJam 26 — Agent Instructions
 
 ## Mission
 
-Keep this repository a game-free Bevy and Nix starter. Add gameplay only when the user asks for it.
+Implement the local two-player cooperative game specified in README.md, starting with the MVP. All code, identifiers, comments, UI, tasks and documentation must be English. The root backlog.md is a bootstrap plan; the Backlog.md CLI ledger is authoritative after import.
 Use the README as the canonical quickstart and verification workflow.
 Target stack:
 
@@ -47,13 +47,33 @@ Target stack:
 
 ## Architecture defaults
 
-When adding real gameplay, move toward this split:
+Use the following plugin boundaries:
 
 - `src/game/` core gameplay plugin
 - `src/player/` player components + systems
 - `src/ui/` UI plugin
 - `src/state/` app/game states
 - `src/debug/` debug helpers
+
+## Execution contract
+
+- Read README.md and backlog.md, inspect the actual repository, then enter `nix develop`. Preserve existing flake, lockfiles, just recipes, AI tooling and native checks. Add Tiled and any required build tools through Nix; Rust dependencies belong in Cargo.toml/Cargo.lock. Do not install global tools or change toolchain versions silently.
+- Import the bootstrap tasks once through the CLI, recording actual IDs and dependencies. Inspect existing tasks first; do not duplicate them. Follow the installed CLI guide and help rather than guessing flags. Work on one ready task at a time; record plan, acceptance criteria, test evidence and blockers. Do not mark untested hardware behavior as verified. Stop at milestone gates for review; do not implement post-MVP scope without approval.
+- Run the inherited formatting/check/clippy sequence, then `cargo test --workspace` and relevant manual tests. Refresh `just context`. Keep diffs scoped; do not overwrite human-authored maps or unrelated changes.
+- Use the upstream top-down example as a starter, not as the gameplay specification. Pin a compatible release or commit, retain MIT notices and asset attribution, document copied files and provenance. Remove mouse pathfinding, single-player assumptions and unnecessary highlighting/picking. Do not copy upstream dev dependencies wholesale.
+
+## Gameplay architecture and invariants
+
+- `input/`: stable PlayerId-to-device binding, raw input, neutral/release gates, absolute mapping, semantic intent. No gameplay system reads physical buttons. Controller identity never changes due to a feature.
+- `player/`: immutable CharacterKind (Witch/Druid), body, position, facing, movement, character-specific traversal. Abilities are separate mutable slots; mana belongs to the character, not the slot.
+- `world/`: Tiled adapter, validated LevelDefinition, stable object IDs, collision geometry, character-only traversal, barriers and goal. Do not use transient ECS entity IDs in snapshots. Tiled is the authored source; gameplay state is runtime-owned.
+- `features/`: typed preset/effect definitions, one-shot triggers, atomic transaction for both players, mapping revision and feedback notification. Absolute movement mapping and action binding categories replace their previous values; ability swap exchanges current slots once. No randomization or input routing to other characters.
+- `abilities/`: cast validation, cooldown, mana, projectile simulation and barrier hit resolution. Keep collision and projectile behavior independent of graphics.
+- `camera/`: one fixed-width orthographic view, vertical follow with forward bias, hard visibility constraints; no zoom or teleport to solve separation.
+- `checkpoint/`: checkpoint activation and later snapshot/restore; charges are outside restored state. `state/`: lobby, loading, playing, pause, level complete, later game over. `ui/`: HUD and overlays read gameplay state only. `debug/`: reset and diagnostics through normal game APIs.
+- Use explicit ordered system sets: device lifecycle/raw sampling → release gating/mapping → movement and collision → interactions/trigger collection → atomic feature application → cast/projectile resolution → goal evaluation → camera/HUD. A feature invalidates pending affected intents; never cast with stale mappings. Use fixed-step gameplay where useful, preserve button edges across ticks, and use real time for pause UI/transition feedback. Resolve simultaneous triggers deterministically by stable ID; deduplicate same trigger and document ordering. Use Bevy 0.20.1 message/event semantics verified against local sources.
+- Test pure mapping, camera constraints, collision, mana and feature transitions without rendering. Prefer simple swept/axis-resolved AABB or grid collision over adding a physics engine; prevent tunneling and resolve player collisions deterministically. Keep configuration typed and centralized; no speculative framework.
+- Map load must finish and validate before spawning playable state. Disable gameplay during loading/pause. Reload clears old level entities and pending intents. Do not hot-reload live mutable gameplay state without an explicit reset.
 
 ## Review checklist
 
@@ -91,7 +111,7 @@ Read when useful:
 - `.opencode/opencode.json`: OpenCode commands and instructions
 - `ai/scripts/`: context generation and optional local Llama scripts
 - `docs/ai/`: Bevy design and debugging references
-- `src/main.rs`: app entrypoint; opens a 1280x720 window and spawns `Camera2d`
+- `src/main.rs`: thin app entrypoint; baseline window is 1280x720 with Camera2d
 
 ## AI workflow
 
