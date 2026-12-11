@@ -17,7 +17,7 @@ Use these official sources first.
 - https://bevy.org/learn/
 - https://docs.rs/bevy
 - https://github.com/bevyengine/bevy/tree/latest/examples
-- https://bevy.org/news/bevy-0-18/
+- https://bevy.org/news/bevy-0-20/
 - https://bevy.org/learn/quick-start/plugin-development/
 
 ## Search order for AI
@@ -31,4 +31,4 @@ Use these official sources first.
 ## Rule
 
 Do not suggest deprecated Bevy APIs from old blog posts or random tutorials.
-Match examples to `0.18.1`.
+Match examples to `0.20.1`.

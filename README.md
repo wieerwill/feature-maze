@@ -1,86 +1,99 @@
-# Bevy + Local AI Template
+# Bevy Nix Template
 
-Rust `1.95.0` target. Bevy `0.18.1`.
+Rust `1.100.1` and Bevy `0.20.1`. This game-free starter boots a window and a `Camera2d`.
 
-Recommended deep guide: [`CLAUDE.md`](./CLAUDE.md)
+## Start
 
-## Quickstart
-
-Recommended setup (Nix):
+The recommended setup uses Nix:
 
 ```bash
 nix develop
 cargo run
 ```
 
-Host-native setup check:
-
-```bash
-bash ./scripts/check-requirements.sh --mode native
-```
-
-Nix setup check:
-
-```bash
-bash ./scripts/check-requirements.sh --mode nix-host
-nix develop -c bash ./scripts/check-requirements.sh --mode nix-shell
-```
-
-On macOS, if needed:
+On macOS, install Xcode Command Line Tools if needed:
 
 ```bash
 xcode-select --install
 ```
 
-## Daily Loop
+For a host-native setup, install Rust `1.100.1` with `rustfmt` and `clippy`, then check prerequisites with:
 
 ```bash
-# run game
+bash ./scripts/check-requirements.sh --mode native
+```
+
+## Plan, Code, Verify
+
+Read `AGENTS.md` for project rules and `docs/ai/` for Bevy references. Keep the starter focused on requested changes; it contains no game mechanics by default.
+
+Run the app while working:
+
+```bash
 cargo run
-
-# auto-rebuild + rerun
 cargo watch -x run
+```
 
-# required verification order
+After Rust edits, run these checks in order:
+
+```bash
 cargo fmt --all
 cargo check
 cargo clippy --workspace --all-targets --all-features -- -D warnings
-
-# tests
-cargo test
-
-# refresh generated AI context
-just context
 ```
 
-## AI Context and Local Llama
+Build the release binary without the development dynamic-linking feature:
 
-`ai/context/project-context.md` is generated, not hand-authored.
+```bash
+cargo build --release --no-default-features --locked
+```
 
-Refresh it with:
+## Task Tracking
+
+The Nix shell includes Backlog.md. In a clone, set the project name once:
+
+```bash
+backlog init "My Game"
+```
+
+Create tasks and view them in the terminal board or local browser:
+
+```bash
+backlog task create "Describe the work"
+backlog board
+backlog browser
+```
+
+Tasks are Markdown files under `backlog/` and belong in Git with the code. Backlog.md instructions are included in `AGENTS.md` and `CLAUDE.md` for AI-assisted task workflows. Run `backlog instructions` for the human guide.
+
+Codex users can invoke the optional Caveman response-style skill with `$caveman`; its instructions are in `.agents/skills/caveman/SKILL.md`.
+Codex users can invoke the optional Ponytail coding skill with `$ponytail`; its instructions are in `.agents/skills/ponytail/SKILL.md`.
+
+## Generated AI Context
+
+`ai/context/project-context.md` is generated and ignored by Git. Do not edit it by hand. Rebuild it after source or documentation changes and before context-heavy AI prompts:
 
 ```bash
 just context
-# or
-./ai/scripts/build-context.sh
 ```
 
-Local llama usage:
+## Optional Tools
+
+ImageMagick, pngquant, and ffmpeg are available in a separate Nix shell:
+
+```bash
+nix develop .#assets
+```
+
+The local Llama scripts are optional and require a host installation of `llama.cpp` that provides `llama-cli`, plus a local GGUF model. Set the model path before using them:
 
 ```bash
 export LLAMA_MODEL=/absolute/path/to/model.gguf
-just ai-chat
 just ai-plan "add player movement with WASD"
 just ai-fix "camera jitters when player moves"
-just ai-review "review ECS layout and plugin split"
+just ai-review "review the ECS layout"
 ```
 
-## VS Code Tasks
+The default Nix shell does not install `llama-cli` or a model.
 
-This repo includes `.vscode/tasks.json` for quick iteration:
-
-- requirements checks (native and nix)
-- build check (native and nix)
-- lint (`fmt -> check -> clippy`, native and nix)
-- run/watch (native and nix)
-- release run (`--no-default-features`, native and nix)
+VS Code tasks are available in `.vscode/tasks.json`.

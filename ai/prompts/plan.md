@@ -13,4 +13,4 @@ Then:
 - sketch ECS design: components, resources, events, states, plugins
 - give ordered patch steps
 - give verify commands
-- keep Bevy 0.18.1 APIs only
+- keep Bevy 0.20.1 APIs only

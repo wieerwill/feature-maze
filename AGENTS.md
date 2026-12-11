@@ -5,14 +5,14 @@
 Build game features fast, but keep code clean enough to survive workshop iteration.
 Target stack:
 
-- Rust `1.95.0`
-- Bevy `0.18.1`
+- Rust `1.100.1`
+- Bevy `0.20.1`
 - 2D first
 - local assets in `assets/`
 
 ## Hard rules
 
-- Use Bevy `0.18.1` APIs only.
+- Use Bevy `0.20.1` APIs only.
 - Prefer Bevy built-ins before adding third-party crates.
 - Keep compile loop short. Small steps. Small diffs.
 - No giant god-systems. Split logic into focused systems and plugins.
@@ -64,7 +64,7 @@ Before final answer:
 - Is state transition explicit?
 - Is UI separate from gameplay?
 - Are commands deferred only where needed?
-- Is code Bevy-idiomatic for `0.18.1`?
+- Is code Bevy-idiomatic for `0.20.1`?
 - Did you list exact run/test commands?
 
 ## AI context files
@@ -76,3 +76,10 @@ Read when useful:
 - `docs/ai/bevy-debug-playbook.md`
 - `docs/ai/workshop-scope.md`
 - `ai/context/project-context.md`
+
+<!-- BACKLOG.MD GUIDELINES START -->
+<!-- backlog.md-instructions-version: 1.57.4 -->
+## Backlog.md
+
+This project tracks work, plans, documents, and decisions with Backlog.md. Before searching, creating, planning, implementing, or finishing tracked work, run `backlog agent-instructions` and read only the guide for your current step. Change Backlog records exclusively through the `backlog` CLI (`backlog <command> --help`), not by editing files under `backlog/` directly.
+<!-- BACKLOG.MD GUIDELINES END -->

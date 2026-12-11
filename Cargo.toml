@@ -1,10 +1,14 @@
 [package]
-name = "bevy-template-ai"
+name = "bevy-nix-template"
 version = "0.1.0"
 edition = "2024"
 
+[features]
+default = ["dev-dynamic-linking"]
+dev-dynamic-linking = ["bevy/dynamic_linking"]
+
 [dependencies]
-bevy = { version = "0.18.1", features = ["dynamic_linking"] }
+bevy = "0.20.1"
 
 # Fast enough in dev, not awful to iterate.
 [profile.dev]

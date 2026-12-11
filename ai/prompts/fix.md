@@ -12,4 +12,4 @@ Then:
 - propose smallest fix first
 - show verify commands
 - if evidence weak, say what to inspect next
-- keep Bevy 0.18.1 APIs only
+- keep Bevy 0.20.1 APIs only

@@ -13,4 +13,4 @@ Then:
 - suggest plugin split
 - suggest resources/events/states to add or remove
 - keep advice concrete and patchable
-- keep Bevy 0.18.1 APIs only
+- keep Bevy 0.20.1 APIs only
