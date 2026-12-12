@@ -570,7 +570,7 @@ mod tests {
                 .iter()
                 .filter(|object| matches!(object, LevelObject::Traversal { .. }))
                 .count(),
-            2
+            4
         );
         assert_eq!(
             definition

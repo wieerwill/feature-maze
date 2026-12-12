@@ -5,8 +5,8 @@ use bevy::prelude::*;
 use crate::{
     input::{ActionEdge, SemanticAction, SemanticActionBuffer},
     model::{
-        AbilityKind, AbilitySlot, AbilitySlots, GameTuning, PlayerId, PlayerIdentity,
-        StableObjectId,
+        AbilityKind, AbilitySlot, AbilitySlots, CharacterKind, GameTuning, PlayerId,
+        PlayerIdentity, StableObjectId,
     },
     player::PlayerFacing,
     state::{GameState, GameplaySet},
@@ -229,7 +229,13 @@ fn advance_projectile(
             .min(projectile.remaining_range_world_units);
     let start = transform.translation.truncate();
     let delta = projectile.direction * travel_distance;
-    if let Some(hit) = first_projectile_hit(start, delta, geometry, PROJECTILE_HALF_EXTENTS) {
+    if let Some(hit) = first_projectile_hit(
+        start,
+        delta,
+        geometry,
+        PROJECTILE_HALF_EXTENTS,
+        projectile.owner.character(),
+    ) {
         transform.translation.x = start.x + delta.x * hit.fraction;
         transform.translation.y = start.y + delta.y * hit.fraction;
         projectile.remaining_range_world_units -= travel_distance * hit.fraction;
@@ -241,7 +247,9 @@ fn advance_projectile(
                 .iter()
                 .find(|barrier| barrier.id == id)
                 .is_some_and(|barrier| barrier.color != projectile.ability),
-            ProjectileHitTarget::Solid(_) | ProjectileHitTarget::Bounds => false,
+            ProjectileHitTarget::Solid(_)
+            | ProjectileHitTarget::Traversal(_)
+            | ProjectileHitTarget::Bounds => false,
         };
         if wrong_color_barrier && !projectile.has_reflected && hit.normal != Vec2::ZERO {
             projectile.direction = reflect_direction(projectile.direction, hit.normal);
@@ -287,6 +295,7 @@ fn reflect_direction(direction: Vec2, normal: Vec2) -> Vec2 {
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum ProjectileHitTarget {
     Solid(usize),
+    Traversal(usize),
     Barrier(StableObjectId),
     Bounds,
 }
@@ -303,6 +312,7 @@ fn first_projectile_hit(
     delta: Vec2,
     geometry: &CollisionGeometry,
     half_extents: Vec2,
+    character: CharacterKind,
 ) -> Option<ProjectileHit> {
     let mut earliest = None;
     for (index, solid) in geometry.solids.iter().enumerate() {
@@ -315,6 +325,26 @@ fn first_projectile_hit(
                 fraction,
                 normal,
                 target: ProjectileHitTarget::Solid(index),
+            };
+            if earliest.is_none_or(|current: ProjectileHit| projectile_hit_precedes(hit, current)) {
+                earliest = Some(hit);
+            }
+        }
+    }
+
+    for (index, traversal) in geometry.traversals.iter().enumerate() {
+        if traversal.allowed_character == character {
+            continue;
+        }
+        let expanded = WorldRect {
+            min: traversal.bounds.min - half_extents,
+            max: traversal.bounds.max + half_extents,
+        };
+        if let Some((fraction, normal)) = sweep_point_against_rect(start, delta, expanded) {
+            let hit = ProjectileHit {
+                fraction,
+                normal,
+                target: ProjectileHitTarget::Traversal(index),
             };
             if earliest.is_none_or(|current: ProjectileHit| projectile_hit_precedes(hit, current)) {
                 earliest = Some(hit);
@@ -373,8 +403,9 @@ fn projectile_hit_precedes(candidate: ProjectileHit, current: ProjectileHit) -> 
 fn projectile_hit_target_order(target: ProjectileHitTarget) -> (u8, usize, u32) {
     match target {
         ProjectileHitTarget::Solid(index) => (0, index, 0),
-        ProjectileHitTarget::Barrier(id) => (1, id.level().get() as usize, id.object()),
-        ProjectileHitTarget::Bounds => (2, 0, 0),
+        ProjectileHitTarget::Traversal(index) => (1, index, 0),
+        ProjectileHitTarget::Barrier(id) => (2, id.level().get() as usize, id.object()),
+        ProjectileHitTarget::Bounds => (3, 0, 0),
     }
 }
 
@@ -469,7 +500,7 @@ mod tests {
         player::{PlayerBody, PlayerFacing},
         state::{GameFlowPlugin, GameState},
         world::{
-            level::{BarrierGeometry, BarrierState, CollisionGeometry, WorldRect},
+            level::{BarrierGeometry, BarrierState, CollisionGeometry, TraversalRect, WorldRect},
             lifecycle::LevelOwned,
         },
     };
@@ -803,11 +834,41 @@ mod tests {
             Vec2::new(100.0, 0.0),
             &geometry,
             Vec2::ZERO,
+            CharacterKind::Witch,
         )
         .unwrap();
         assert_eq!(hit.target, ProjectileHitTarget::Solid(0));
         assert!((hit.fraction - 0.2).abs() < 0.001);
         assert_eq!(hit.normal, Vec2::NEG_X);
+    }
+
+    #[test]
+    fn wrong_character_projectile_cannot_open_an_exclusive_route_barrier() {
+        let mut app = ability_collision_test_app();
+        let barrier = spawn_test_barrier(&mut app, 1, AbilityKind::BlueFireball, 0.0);
+        let bounds = WorldRect {
+            min: Vec2::new(0.0, -16.0),
+            max: Vec2::new(10.0, 16.0),
+        };
+        app.world_mut()
+            .resource_mut::<CollisionGeometry>()
+            .traversals
+            .push(TraversalRect {
+                allowed_character: CharacterKind::Witch,
+                bounds,
+            });
+
+        let druid_shot = spawn_test_projectile(&mut app, PlayerId::Two, AbilityKind::BlueFireball);
+        advance_collision_test_app(&mut app);
+
+        assert!(app.world().get::<BarrierState>(barrier).is_some());
+        assert!(app.world().get::<Projectile>(druid_shot).is_none());
+
+        let witch_shot = spawn_test_projectile(&mut app, PlayerId::One, AbilityKind::BlueFireball);
+        advance_collision_test_app(&mut app);
+
+        assert!(app.world().get::<BarrierState>(barrier).is_none());
+        assert!(app.world().get::<Projectile>(witch_shot).is_none());
     }
 
     #[test]

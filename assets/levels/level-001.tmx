@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<map version="1.10" tiledversion="1.12.2" orientation="orthogonal" renderorder="right-down" width="32" height="40" tilewidth="32" tileheight="32" infinite="0" nextlayerid="6" nextobjectid="40">
+<map version="1.10" tiledversion="1.12.2" orientation="orthogonal" renderorder="right-down" width="32" height="40" tilewidth="32" tileheight="32" infinite="0" nextlayerid="6" nextobjectid="42">
  <properties>
   <property name="initial_preset_id" value="intro_default"/>
   <property name="level_id" type="int" value="8"/>
@@ -118,6 +118,8 @@
  <objectgroup id="4" name="Traversal">
   <object id="32" name="Witch-only shortcut" type="WitchOnly" x="192" y="288" width="64" height="64"/>
   <object id="33" name="Druid-only shortcut" type="DruidOnly" x="736" y="960" width="64" height="64"/>
+  <object id="40" name="Witch-only blue gate route" type="WitchOnly" x="64" y="288" width="64" height="64"/>
+  <object id="41" name="Druid-only red gate route" type="DruidOnly" x="608" y="64" width="64" height="64"/>
  </objectgroup>
  <objectgroup id="5" name="Gameplay">
   <object id="8" name="Witch south start" type="Spawn" x="272" y="1200">
@@ -142,12 +144,12 @@
     <property name="feature_id" value="invert_controls"/>
    </properties>
   </object>
-  <object id="35" name="Blue gate in Witch route" type="Barrier" x="192" y="288" width="64" height="64">
+  <object id="35" name="Blue gate in Witch route" type="Barrier" x="64" y="288" width="64" height="64">
    <properties>
     <property name="color" value="blue"/>
    </properties>
   </object>
-  <object id="36" name="Red gate in Druid route" type="Barrier" x="736" y="960" width="64" height="64">
+  <object id="36" name="Red gate in Druid route" type="Barrier" x="608" y="64" width="64" height="64">
    <properties>
     <property name="color" value="red"/>
    </properties>

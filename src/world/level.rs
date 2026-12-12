@@ -751,10 +751,123 @@ fn ability_property(properties: &tiled::Properties, context: &str) -> Result<Abi
 
 #[cfg(test)]
 mod tests {
+    use std::collections::VecDeque;
+
     use bevy::prelude::Vec2;
 
-    use super::{LevelDefinition, LevelObject, LevelRegistry, WorldRect, safe_player_position};
+    use super::{
+        CollisionGeometry, LevelDefinition, LevelObject, LevelRegistry, WorldRect,
+        safe_player_position,
+    };
     use crate::model::{AbilityKind, CharacterKind, LevelId, StableObjectId};
+
+    fn production_path_exists(
+        geometry: &CollisionGeometry,
+        character: CharacterKind,
+        start: Vec2,
+        target: WorldRect,
+        removed_barriers: &[StableObjectId],
+    ) -> bool {
+        const STEP: f32 = 8.0;
+        let Some(bounds) = geometry.bounds else {
+            return false;
+        };
+        let half_extents = Vec2::splat(16.0);
+        let min = bounds.min + half_extents;
+        let max = bounds.max - half_extents;
+        let columns = ((max.x - min.x) / STEP).round() as usize + 1;
+        let rows = ((max.y - min.y) / STEP).round() as usize + 1;
+        let inside = |point: Vec2, rect: WorldRect| {
+            point.x > rect.min.x
+                && point.x < rect.max.x
+                && point.y > rect.min.y
+                && point.y < rect.max.y
+        };
+        let expanded = |rect: WorldRect| WorldRect {
+            min: rect.min - half_extents,
+            max: rect.max + half_extents,
+        };
+        let mut walkable = vec![false; columns * rows];
+        for row in 0..rows {
+            for column in 0..columns {
+                let point = min + Vec2::new(column as f32 * STEP, row as f32 * STEP);
+                let blocked = geometry
+                    .solids
+                    .iter()
+                    .any(|solid| inside(point, expanded(*solid)))
+                    || geometry.barriers.iter().any(|barrier| {
+                        !removed_barriers.contains(&barrier.id)
+                            && inside(point, expanded(barrier.bounds))
+                    })
+                    || geometry.traversals.iter().any(|traversal| {
+                        traversal.allowed_character != character
+                            && inside(point, expanded(traversal.bounds))
+                    });
+                walkable[row * columns + column] = !blocked;
+            }
+        }
+
+        let start_column = ((start.x - min.x) / STEP).round() as usize;
+        let start_row = ((start.y - min.y) / STEP).round() as usize;
+        if start_column >= columns || start_row >= rows {
+            return false;
+        }
+        let start_point = min + Vec2::new(start_column as f32 * STEP, start_row as f32 * STEP);
+        if start.distance(start_point) > 0.01 {
+            return false;
+        }
+        let start_index = start_row * columns + start_column;
+        if !walkable[start_index] {
+            return false;
+        }
+
+        let target = expanded(target);
+        let mut visited = vec![false; walkable.len()];
+        let mut queue = VecDeque::from([start_index]);
+        visited[start_index] = true;
+        while let Some(index) = queue.pop_front() {
+            let column = (index % columns) as isize;
+            let row = (index / columns) as isize;
+            let point = min + Vec2::new(column as f32 * STEP, row as f32 * STEP);
+            if inside(point, target) {
+                return true;
+            }
+            for (dx, dy) in [
+                (-1, -1),
+                (0, -1),
+                (1, -1),
+                (-1, 0),
+                (1, 0),
+                (-1, 1),
+                (0, 1),
+                (1, 1),
+            ] {
+                let next_column = column + dx;
+                let next_row = row + dy;
+                if next_column < 0
+                    || next_column >= columns as isize
+                    || next_row < 0
+                    || next_row >= rows as isize
+                {
+                    continue;
+                }
+                let next_index = next_row as usize * columns + next_column as usize;
+                if visited[next_index] || !walkable[next_index] {
+                    continue;
+                }
+                if dx != 0 && dy != 0 {
+                    let horizontal = row as usize * columns + next_column as usize;
+                    let vertical = next_row as usize * columns + column as usize;
+                    if !walkable[horizontal] || !walkable[vertical] {
+                        continue;
+                    }
+                }
+                visited[next_index] = true;
+                queue.push_back(next_index);
+            }
+        }
+        false
+    }
 
     #[test]
     fn parses_level_properties_objects_and_registry_references() {
@@ -929,7 +1042,7 @@ mod tests {
         assert_eq!(goal_destination, Some("level-002.tmx"));
         assert_eq!(geometry.solids.len(), 20);
         assert_eq!(geometry.barriers.len(), 2);
-        assert_eq!(geometry.traversals.len(), 2);
+        assert_eq!(geometry.traversals.len(), 4);
         let barrier_colors: Vec<_> = level
             .objects
             .iter()
@@ -941,6 +1054,24 @@ mod tests {
         assert_eq!(barrier_colors.len(), 2);
         assert!(barrier_colors.contains(&AbilityKind::RedFireball));
         assert!(barrier_colors.contains(&AbilityKind::BlueFireball));
+        let blue_gate = geometry
+            .barriers
+            .iter()
+            .find(|barrier| barrier.color == AbilityKind::BlueFireball)
+            .unwrap();
+        let red_gate = geometry
+            .barriers
+            .iter()
+            .find(|barrier| barrier.color == AbilityKind::RedFireball)
+            .unwrap();
+        assert!(geometry.traversals.iter().any(|traversal| {
+            traversal.allowed_character == CharacterKind::Witch
+                && traversal.bounds == blue_gate.bounds
+        }));
+        assert!(geometry.traversals.iter().any(|traversal| {
+            traversal.allowed_character == CharacterKind::Druid
+                && traversal.bounds == red_gate.bounds
+        }));
         let (checkpoint_id, checkpoint_bounds) = level
             .objects
             .iter()
@@ -1000,6 +1131,147 @@ mod tests {
                 max: Vec2::new(512.0, 640.0),
             })
         );
+    }
+
+    #[test]
+    fn level_001_requires_checkpoint_exchange_to_reach_goal() {
+        let level = LevelDefinition::load_validated(
+            "assets/levels/level-001.tmx",
+            &["invert_controls", "swap_abilities"],
+            &["intro_default"],
+        )
+        .expect("production level should satisfy the co-op schema");
+        let geometry = level.collision_geometry();
+        let spawn = |character| {
+            level
+                .objects
+                .iter()
+                .find_map(|object| match object {
+                    LevelObject::Spawn {
+                        character: authored_character,
+                        position,
+                        ..
+                    } if *authored_character == character => Some(*position),
+                    _ => None,
+                })
+                .unwrap()
+        };
+        let checkpoint = level
+            .objects
+            .iter()
+            .find_map(|object| match object {
+                LevelObject::Checkpoint { bounds, .. } => Some(*bounds),
+                _ => None,
+            })
+            .unwrap();
+        let goal = level
+            .objects
+            .iter()
+            .find_map(|object| match object {
+                LevelObject::Goal { bounds, .. } => Some(*bounds),
+                _ => None,
+            })
+            .unwrap();
+        let gate_id = |color| {
+            geometry
+                .barriers
+                .iter()
+                .find(|barrier| barrier.color == color)
+                .unwrap()
+                .id
+        };
+        let witch_spawn = spawn(CharacterKind::Witch);
+        let druid_spawn = spawn(CharacterKind::Druid);
+        let checkpoint_center = (checkpoint.min + checkpoint.max) / 2.0;
+        let witch_goal = goal.min + Vec2::new(16.0, 16.0);
+        let druid_goal = goal.min + Vec2::new(48.0, 16.0);
+        let witch_gate_approach = Vec2::new(-416.0, 272.0);
+        let druid_gate_approach = Vec2::new(128.0, 496.0);
+        let point = |position| WorldRect {
+            min: position,
+            max: position,
+        };
+        let blue_gate = gate_id(AbilityKind::BlueFireball);
+        let red_gate = gate_id(AbilityKind::RedFireball);
+
+        assert_eq!(level.initial_preset.as_str(), "intro_default");
+        assert!(production_path_exists(
+            &geometry,
+            CharacterKind::Witch,
+            witch_spawn,
+            checkpoint,
+            &[],
+        ));
+        assert!(production_path_exists(
+            &geometry,
+            CharacterKind::Druid,
+            druid_spawn,
+            checkpoint,
+            &[],
+        ));
+        assert!(!production_path_exists(
+            &geometry,
+            CharacterKind::Witch,
+            witch_spawn,
+            goal,
+            &[],
+        ));
+        assert!(!production_path_exists(
+            &geometry,
+            CharacterKind::Druid,
+            druid_spawn,
+            goal,
+            &[],
+        ));
+        assert!(production_path_exists(
+            &geometry,
+            CharacterKind::Witch,
+            checkpoint_center,
+            point(witch_gate_approach),
+            &[],
+        ));
+        assert!(production_path_exists(
+            &geometry,
+            CharacterKind::Druid,
+            checkpoint_center,
+            point(druid_gate_approach),
+            &[],
+        ));
+        assert!(production_path_exists(
+            &geometry,
+            CharacterKind::Witch,
+            witch_gate_approach,
+            point(witch_goal),
+            &[blue_gate],
+        ));
+        assert!(production_path_exists(
+            &geometry,
+            CharacterKind::Druid,
+            druid_gate_approach,
+            point(druid_goal),
+            &[red_gate],
+        ));
+        assert!(production_path_exists(
+            &geometry,
+            CharacterKind::Witch,
+            witch_goal,
+            point(witch_spawn),
+            &[blue_gate],
+        ));
+        assert!(production_path_exists(
+            &geometry,
+            CharacterKind::Druid,
+            druid_goal,
+            point(druid_spawn),
+            &[red_gate],
+        ));
+        assert!(witch_goal.distance(druid_goal) >= 32.0);
+        for player in [witch_goal, druid_goal] {
+            assert!(player.x - 16.0 >= goal.min.x);
+            assert!(player.x + 16.0 <= goal.max.x);
+            assert!(player.y - 16.0 >= goal.min.y);
+            assert!(player.y + 16.0 <= goal.max.y);
+        }
     }
 
     #[test]
