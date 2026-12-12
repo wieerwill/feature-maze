@@ -85,7 +85,7 @@ In development builds, F1 requests the registered `invert_controls` feature, F2 
 
 ## Background music
 
-`assets/Forest Frolic Loop.m4a` is the supplied source track from [Free Game Assets' CC0 music catalog](https://www.freegameassets.com/music). It remains unchanged; the game plays the Vorbis OGG copy at `assets/audio/forest_frolic_loop.ogg`. Music loops during gameplay, pauses outside gameplay, and resumes from its previous position. Audio is optional and a missing track does not block game startup. For a manual sound check, join the game, listen through a loop, press Escape to pause and Space to resume, and confirm music continues from its previous position.
+`assets/Forest Frolic Loop.m4a` is the supplied source track from [Free Game Assets' CC0 music catalog](https://www.freegameassets.com/music). It remains unchanged; the game plays the Vorbis OGG copy at `assets/audio/forest_frolic_loop.ogg`. Music loops during gameplay, pauses outside gameplay, and resumes from its previous position. Audio is optional and a missing track does not block game startup. For a manual sound check, join the game, activate the ability-exchange checkpoint and movement trap, and confirm the music supports the feature feedback without making it hard to communicate. Then listen through a loop, press Escape to pause and Space to resume, and confirm music continues from its previous position.
 
 ## Ability resources
 

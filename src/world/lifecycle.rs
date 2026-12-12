@@ -375,11 +375,10 @@ mod tests {
     };
 
     use super::{
-        AuthoredCheckpoint, AuthoredLevelObject, LevelLifecycle, LevelLifecycleConfig,
-        LevelLoadStatus, LevelOwned, PlayerFacing, PlayerIdentity, PlayerSpawnId,
-        despawn_level_entities, fail_load, load_validated_level, reset_config_to_first_level,
-        spawn_level_objects, unload_level, DEFAULT_LEVEL_ASSET_PATH,
-        DEFAULT_LEVEL_DEFINITION_PATH,
+        AuthoredCheckpoint, AuthoredLevelObject, DEFAULT_LEVEL_ASSET_PATH,
+        DEFAULT_LEVEL_DEFINITION_PATH, LevelLifecycle, LevelLifecycleConfig, LevelLoadStatus,
+        LevelOwned, PlayerFacing, PlayerIdentity, PlayerSpawnId, despawn_level_entities, fail_load,
+        load_validated_level, reset_config_to_first_level, spawn_level_objects, unload_level,
     };
     use crate::{
         abilities::{AbilityPlugin, AbilityResources, Projectile},
@@ -566,7 +565,9 @@ mod tests {
             .resource_mut::<LevelLifecycleConfig>()
             .select_destination("level-004.tmx");
         assert_eq!(
-            app.world().resource::<LevelLifecycleConfig>().definition_path,
+            app.world()
+                .resource::<LevelLifecycleConfig>()
+                .definition_path,
             "level-004.tmx"
         );
 

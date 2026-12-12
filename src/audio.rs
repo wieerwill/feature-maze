@@ -56,9 +56,13 @@ fn sync_gameplay_music(
 
 #[cfg(test)]
 mod tests {
-    use bevy::audio::PlaybackMode;
+    use bevy::{
+        asset::AssetPlugin,
+        audio::{AudioPlugin, PlaybackMode},
+        prelude::*,
+    };
 
-    use super::{gameplay_music_settings, should_play_music};
+    use super::{GameplayMusic, gameplay_music_settings, should_play_music, start_gameplay_music};
     use crate::state::GameState;
 
     #[test]
@@ -75,5 +79,28 @@ mod tests {
         assert!(!should_play_music(GameState::Lobby));
         assert!(!should_play_music(GameState::Paused));
         assert!(!should_play_music(GameState::Complete));
+    }
+
+    #[test]
+    fn missing_music_asset_does_not_block_app_startup() {
+        let asset_root = "assets/missing-audio-test";
+        assert!(!std::path::Path::new(asset_root).exists());
+
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            AssetPlugin {
+                file_path: asset_root.into(),
+                ..default()
+            },
+            AudioPlugin::default(),
+        ))
+        .add_systems(Startup, start_gameplay_music);
+        app.update();
+
+        let mut music = app
+            .world_mut()
+            .query_filtered::<Entity, With<GameplayMusic>>();
+        assert_eq!(music.iter(app.world()).count(), 1);
     }
 }
