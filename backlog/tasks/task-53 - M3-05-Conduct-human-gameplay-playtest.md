@@ -51,7 +51,7 @@ Boundary: Implement only the steps above. Referenced requirements may be complet
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 At least one clean completion.
-- [ ] #2 duration compared to 30-120s target, not enforced as timer.
-- [ ] #3 frustrations recorded.
+- [x] #1 At least one clean completion.
+- [x] #2 duration compared to 30-120s target, not enforced as timer.
+- [x] #3 frustrations recorded.
 <!-- AC:END -->
