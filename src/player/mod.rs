@@ -604,16 +604,27 @@ mod tests {
     }
 
     #[test]
-    fn scrolling_fixture_uses_authored_solids_traversals_and_world_bounds() {
+    fn level_001_uses_authored_solids_traversals_and_world_bounds() {
         let level = LevelDefinition::load_validated(
-            "assets/fixtures/level-scroll.tmx",
+            "assets/fixtures/level-001.tmx",
             &["invert_controls", "swap_abilities"],
             &["intro_default"],
         )
         .expect("scrolling fixture should validate");
         let geometry = level.collision_geometry();
         let half_extents = Vec2::splat(16.0);
-        let solid = geometry.solids[0];
+        let bounds = geometry.bounds.unwrap();
+        let solid = geometry
+            .solids
+            .iter()
+            .copied()
+            .find(|solid| {
+                solid.min.x > bounds.min.x
+                    && solid.max.x < bounds.max.x
+                    && solid.min.y > bounds.min.y
+                    && solid.max.y < bounds.max.y
+            })
+            .expect("level should contain an interior solid");
         let solid_start = Vec2::new(solid.min.x - 64.0, (solid.min.y + solid.max.y) / 2.0);
         let stopped = resolve_player_movement(
             solid_start,
@@ -647,7 +658,6 @@ mod tests {
             assert!((blocked.x + half_extents.x - traversal.bounds.min.x).abs() < 0.001);
         }
 
-        let bounds = geometry.bounds.unwrap();
         let edge = resolve_player_movement(
             Vec2::new(bounds.max.x - 64.0, 0.0),
             Vec2::new(128.0, 0.0),

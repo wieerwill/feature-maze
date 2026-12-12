@@ -18,4 +18,4 @@ copied as `LICENSE-CC0.txt` beside the derivative.
 `sokoban-32.tsx` intentionally omits the original demo's tile properties. The
 co-op game takes collision and traversal rules from its own map object layers.
 The default gameplay map that uses this tileset is
-`assets/fixtures/level-scroll.tmx`.
+`assets/fixtures/level-001.tmx`.

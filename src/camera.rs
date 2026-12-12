@@ -384,10 +384,10 @@ mod tests {
                 if width == VIEW_WIDTH && height == VIEW_HEIGHT
         ));
         assert_eq!(projection.scale, 1.0);
-        assert!(matches!(
+        assert_eq!(
             initial_window_mode(),
-            WindowMode::BorderlessFullscreen(_)
-        ));
+            WindowMode::BorderlessFullscreen(MonitorSelection::Current)
+        );
     }
 
     #[test]
@@ -444,9 +444,9 @@ mod tests {
     }
 
     #[test]
-    fn camera_tracks_northward_movement_in_the_scrolling_fixture() {
+    fn camera_tracks_northward_movement_in_level_001() {
         let level = LevelDefinition::load_validated(
-            "assets/fixtures/level-scroll.tmx",
+            "assets/fixtures/level-001.tmx",
             &["invert_controls", "swap_abilities"],
             &["intro_default"],
         )

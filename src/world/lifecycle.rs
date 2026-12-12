@@ -526,21 +526,10 @@ mod tests {
     }
 
     #[test]
-    fn default_gameplay_map_validates() {
-        let definition = load_validated_level(&LevelLifecycleConfig::default())
-            .expect("the map the game starts must validate");
-
-        assert_eq!(definition.size_tiles, UVec2::new(32, 40));
-    }
-
-    #[test]
-    fn scrolling_fixture_config_loads_and_validates() {
-        let config = LevelLifecycleConfig {
-            definition_path: "assets/fixtures/level-scroll.tmx".into(),
-            asset_path: "fixtures/level-scroll.tmx".into(),
-            ..LevelLifecycleConfig::default()
-        };
-        let definition = load_validated_level(&config).expect("gameplay fixture should validate");
+    fn default_gameplay_map_validates_with_example_obstacles_and_trap() {
+        let config = LevelLifecycleConfig::default();
+        let definition =
+            load_validated_level(&config).expect("the map the game starts must validate");
 
         assert_eq!(definition.size_tiles, UVec2::new(32, 40));
         assert!(
@@ -553,23 +542,26 @@ mod tests {
             definition
                 .objects
                 .iter()
+                .filter(|object| matches!(object, LevelObject::Solid { .. }))
+                .count(),
+            20
+        );
+        assert_eq!(
+            definition
+                .objects
+                .iter()
+                .filter(|object| matches!(object, LevelObject::Traversal { .. }))
+                .count(),
+            2
+        );
+        assert_eq!(
+            definition
+                .objects
+                .iter()
                 .filter(|object| matches!(object, LevelObject::Trap { .. }))
                 .count(),
             1
         );
-    }
-
-    #[test]
-    fn first_level_fixture_config_loads_and_validates() {
-        let config = LevelLifecycleConfig {
-            definition_path: "assets/fixtures/first-level.tmx".into(),
-            asset_path: "fixtures/first-level.tmx".into(),
-            ..LevelLifecycleConfig::default()
-        };
-        let definition =
-            load_validated_level(&config).expect("first level fixture should validate");
-
-        assert_eq!(definition.size_tiles, UVec2::new(32, 40));
     }
 
     #[test]

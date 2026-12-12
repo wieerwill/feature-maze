@@ -1,8 +1,9 @@
 ---
+updated_date: '2026-12-12T17:49:48Z'
 id: decision-1
 title: Q28 wrong-color projectile behavior (provisional)
 date: '2026-12-12T13:34:50Z'
-status: proposed
+status: accepted
 ---
 ## Context
 

@@ -6,8 +6,8 @@ use crate::state::GameState;
 pub mod level;
 pub mod lifecycle;
 
-const DEFAULT_LEVEL_ASSET_PATH: &str = "fixtures/level-scroll.tmx";
-const DEFAULT_LEVEL_DEFINITION_PATH: &str = "assets/fixtures/level-scroll.tmx";
+const DEFAULT_LEVEL_ASSET_PATH: &str = "fixtures/level-001.tmx";
+const DEFAULT_LEVEL_DEFINITION_PATH: &str = "assets/fixtures/level-001.tmx";
 
 pub struct WorldPlugin;
 
@@ -54,14 +54,14 @@ mod tests {
     };
     use crate::state::{GameFlowPlugin, GameState};
 
-    const TEST_LEVEL_PATH: &str = "assets/fixtures/first-level.tmx";
+    const TEST_LEVEL_PATH: &str = "assets/fixtures/level-001.tmx";
 
     #[test]
-    fn default_gameplay_level_points_at_the_scrolling_map() {
-        assert_eq!(DEFAULT_LEVEL_ASSET_PATH, "fixtures/level-scroll.tmx");
+    fn default_gameplay_level_points_at_level_001() {
+        assert_eq!(DEFAULT_LEVEL_ASSET_PATH, "fixtures/level-001.tmx");
         assert_eq!(
             DEFAULT_LEVEL_DEFINITION_PATH,
-            "assets/fixtures/level-scroll.tmx"
+            "assets/fixtures/level-001.tmx"
         );
     }
 
@@ -77,7 +77,7 @@ mod tests {
     }
 
     #[test]
-    fn first_level_fixture_has_visual_and_gameplay_layers_with_local_tileset() {
+    fn level_001_has_visual_and_gameplay_layers_with_local_tileset() {
         let mut loader = Loader::new();
         let map = loader
             .load_tmx_map(TEST_LEVEL_PATH)

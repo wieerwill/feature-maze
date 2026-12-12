@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<map version="1.10" tiledversion="1.12.2" orientation="orthogonal" renderorder="right-down" width="32" height="40" tilewidth="32" tileheight="32" infinite="0" nextlayerid="6" nextobjectid="33">
+<map version="1.10" tiledversion="1.12.2" orientation="orthogonal" renderorder="right-down" width="32" height="40" tilewidth="32" tileheight="32" infinite="0" nextlayerid="6" nextobjectid="35">
  <properties>
   <property name="initial_preset_id" value="intro_default"/>
   <property name="level_id" type="int" value="8"/>
@@ -115,7 +115,10 @@
   <object id="30" type="Solid" x="768" y="128" width="64" height="320"/>
   <object id="31" type="Solid" x="64" y="0" width="896" height="64"/>
  </objectgroup>
- <objectgroup id="4" name="Traversal"/>
+ <objectgroup id="4" name="Traversal">
+  <object id="32" name="Witch-only shortcut" type="WitchOnly" x="192" y="288" width="64" height="64"/>
+  <object id="33" name="Druid-only shortcut" type="DruidOnly" x="736" y="960" width="64" height="64"/>
+ </objectgroup>
  <objectgroup id="5" name="Gameplay">
   <object id="8" name="Witch south start" type="Spawn" x="272" y="1200">
    <properties>
@@ -130,5 +133,10 @@
    <point/>
   </object>
   <object id="10" name="North reunion goal" type="Goal" x="512" y="64" width="64" height="32"/>
+  <object id="34" name="Control inversion trap" type="Trap" x="448" y="1152" width="64" height="32">
+   <properties>
+    <property name="feature_id" value="invert_controls"/>
+   </properties>
+  </object>
  </objectgroup>
 </map>

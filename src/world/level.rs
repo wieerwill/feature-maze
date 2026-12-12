@@ -854,9 +854,9 @@ mod tests {
     }
 
     #[test]
-    fn scrolling_fixture_has_southern_spawns_northern_goal_and_open_bounds() {
+    fn level_001_has_southern_spawns_northern_goal_and_open_bounds() {
         let level = LevelDefinition::load_validated(
-            "assets/fixtures/level-scroll.tmx",
+            "assets/fixtures/level-001.tmx",
             &["invert_controls", "swap_abilities"],
             &["intro_default"],
         )
@@ -881,7 +881,7 @@ mod tests {
         assert!(spawns.iter().all(|position| position.y < 0.0));
         assert!((spawns[0].y - spawns[1].y).abs() < 0.001);
         assert!(goal.unwrap().min.y > 500.0);
-        assert_eq!(geometry.solids.len(), 5);
+        assert_eq!(geometry.solids.len(), 20);
         assert!(geometry.barriers.is_empty());
         assert_eq!(geometry.traversals.len(), 2);
         assert_eq!(
