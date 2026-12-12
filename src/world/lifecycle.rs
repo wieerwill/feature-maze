@@ -7,7 +7,10 @@ use crate::{
     state::GameState,
 };
 
-use super::level::{CollisionGeometry, LevelDefinition, LevelObject};
+use super::{
+    DEFAULT_LEVEL_ASSET_PATH, DEFAULT_LEVEL_DEFINITION_PATH,
+    level::{CollisionGeometry, LevelDefinition, LevelObject},
+};
 
 const FEATURES: [&str; 2] = ["invert_controls", "swap_abilities"];
 const PRESETS: [&str; 1] = ["intro_default"];
@@ -23,8 +26,8 @@ pub struct LevelLifecycleConfig {
 impl Default for LevelLifecycleConfig {
     fn default() -> Self {
         Self {
-            definition_path: "assets/fixtures/level-scroll.tmx".into(),
-            asset_path: "fixtures/level-scroll.tmx".into(),
+            definition_path: DEFAULT_LEVEL_DEFINITION_PATH.into(),
+            asset_path: DEFAULT_LEVEL_ASSET_PATH.into(),
             feature_ids: FEATURES.iter().map(|id| (*id).into()).collect(),
             preset_ids: PRESETS.iter().map(|id| (*id).into()).collect(),
         }

@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2026-12-11T22:10:33Z'
-updated_date: '2026-12-12T11:29:53Z'
+updated_date: '2026-12-12T11:44:15Z'
 labels:
   - seed-M1-21
   - priority-P0
@@ -29,9 +29,20 @@ documentation:
   - README.md
 modified_files:
   - README.md
+  - assets/demo_topdown
+  - assets/demo_topdown/LICENSE-MIT
   - assets/demo_topdown/README.md
+  - assets/demo_topdown/demo_topdown.tiled-project
+  - assets/demo_topdown/highlight.wesl
+  - assets/demo_topdown/house.tmx
+  - assets/demo_topdown/kenney_sokoban-pack/License.txt
+  - assets/demo_topdown/kenney_sokoban-pack/Tilesheet/sokoban_tilesheet.png
+  - assets/demo_topdown/outdoor.tmx
+  - assets/demo_topdown/tilesets/sokoban.tsx
   - assets/fixtures/README.md
   - assets/fixtures/level-scroll.tmx
+  - assets/fixtures/starter.tmx
+  - assets/fixtures/starter.tsx
   - assets/tilesets/README.md
   - assets/tilesets/LICENSE-CC0.txt
   - assets/tilesets/sokoban-32.png
@@ -85,6 +96,7 @@ Boundary: Implement only the steps above. Referenced requirements may be complet
 - [x] #2 all movement invariants verified or explicit blocker.
 - [x] #3 no combat required.
 - [x] #4 The disposable gameplay fixture uses the licensed demo tileset, 32x40 map data, layered visuals and gameplay objects, southern spawns, northern routes, and enough height for vertical camera follow.
+- [x] #5 The demo_topdown folder and starter.tmx/starter.tsx are removed, level-schema.tmx and its tileset remain test-only, and level-scroll.tmx is the sole game map used for the lobby preview and default gameplay level.
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -96,6 +108,12 @@ Boundary: Implement only the steps above. Referenced requirements may be complet
 4. Load the new fixture in the game and prevent the starter preview map from overlapping gameplay.
 5. Add automated checks for the fixture dimensions, relative assets, parsed objects, collision/traversal behavior, and camera scrolling.
 6. Run the required Nix checks, inspect the map in Tiled, launch the game, and record acceptance evidence and remaining human review limits.
+
+7. Remove the archived upstream demo_topdown asset folder after updating provenance to point to the source repository and retaining the CC0 license beside the derived atlas.
+
+8. Remove the starter map and tileset, retain level-schema.tmx and its tileset for parser tests only, and use level-scroll.tmx for the lobby preview and default gameplay load.
+
+9. Update the quickstart and fixture documentation, then verify no runtime references to removed assets remain and rerun the Nix validation sequence.
 <!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
@@ -112,4 +130,6 @@ Runtime check: nix develop -c cargo run stayed active for about 14 seconds witho
 Acceptance review: AC #1 is unchecked because the required human end-to-end fixture walkthrough through solids, exclusive paths, camera extremes, and pause has not been completed. AC #2 remains satisfied by automated movement coverage plus explicit hardware limitations: physical gamepad modes and unplug/rejoin remain unverified. AC #3 remains satisfied; combat is outside M1 scope. Await human M1 gate review before starting M2.
 
 Map expansion (2026-12-12): Added a 32px nearest-neighbor derivative of the Kenney Sokoban CC0 atlas with the license copied beside the source and derivative. Added the disposable 32x40 level-scroll.tmx with Ground and Decoration tile layers plus Collision, Traversal, and Gameplay object layers, south starts, north goal, example obstacles, and character-only routes. The runtime now loads this fixture for gameplay and removes the lobby preview on transition. Verified in the pinned Nix shell: cargo fmt --all, cargo check --locked, clippy with -D warnings, and cargo test --workspace --locked (58 passed); Tiled 1.12.2 opened and exported the fixture as 32x40 with all five expected layers and one local tileset; just context passed. AC #4 is verified. Full human walkthrough of the fixture and M1 gate acceptance remain pending.
+
+Default-level cleanup (2026-12-12): Removed the local demo_topdown asset folder and starter.tmx/starter.tsx. Updated source attribution to the pinned upstream image URL and kept the copied CC0 license beside the 32px derivative. The lobby preview and gameplay config now share level-scroll.tmx as the default. level-schema.tmx and level-schema.tsx remain test-only; starter.png remains only as the schema tileset image. Verified: cargo fmt --all, cargo check --locked, clippy with -D warnings, and cargo test --workspace --locked (57 passed); Tiled 1.12.2 opened and exported the 32x40 map with five expected layers and one tileset; just context passed; cargo run stayed active after startup. Runtime logged non-fatal unknown-property warnings for level_id, initial_preset_id, and character, plus the host monitor-selection warning. AC #5 is verified. Human M1 walkthrough and gate acceptance remain pending.
 <!-- SECTION:NOTES:END -->

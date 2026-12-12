@@ -7,14 +7,15 @@
 - Pixel density: the licensed 64px atlas is reduced by 2x with nearest-neighbor filtering.
 - Palette and lighting: retain the Kenney atlas palette; add no lighting or smoothing.
 - Layer order: `Ground`, `Decoration`, `Collision`, `Traversal`, `Gameplay`.
-- Camera: fixed 32-tile width and 18-tile view height; the disposable level is taller so it can scroll north.
+- Camera: fixed 32-tile width and 18-tile view height; the default level is taller so it can scroll north.
 
 `sokoban-32.png` is a 50% nearest-neighbor derivative of
-`assets/demo_topdown/kenney_sokoban-pack/Tilesheet/sokoban_tilesheet.png`.
-The original atlas remains unchanged. Its CC0 license is included as
-`LICENSE-CC0.txt` and next to the source atlas.
+the 64px Kenney Sokoban atlas from
+[`bevy_ecs_tiled` 0.16.1](https://github.com/adrien-bon/bevy_ecs_tiled/blob/ac3ab002702c573d03ccbadac8c51f6e25f5a953/assets/demo_topdown/kenney_sokoban-pack/Tilesheet/sokoban_tilesheet.png).
+The source atlas is no longer stored in this repository. Its CC0 license is
+copied as `LICENSE-CC0.txt` beside the derivative.
 
 `sokoban-32.tsx` intentionally omits the original demo's tile properties. The
 co-op game takes collision and traversal rules from its own map object layers.
-The disposable gameplay map that uses this tileset is
+The default gameplay map that uses this tileset is
 `assets/fixtures/level-scroll.tmx`.
