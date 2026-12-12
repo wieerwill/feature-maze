@@ -1,7 +1,7 @@
 ---
 id: TASK-89
 title: Fix fullscreen startup monitor selection regression
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-12T18:22:08Z'
 updated_date: '2026-12-12T18:43:13Z'
