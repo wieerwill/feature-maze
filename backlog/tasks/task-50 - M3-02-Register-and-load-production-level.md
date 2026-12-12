@@ -1,9 +1,11 @@
 ---
 id: TASK-50
 title: M3-02 - Register and load production level
-status: To Do
-assignee: []
+status: Done
+assignee:
+  - '@codex'
 created_date: '2026-12-11T22:11:25Z'
+updated_date: '2026-12-12T20:29:34Z'
 labels:
   - seed-M3-02
   - priority-P0
@@ -51,6 +53,29 @@ Boundary: Implement only the steps above. Referenced requirements may be complet
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Production map loads without fixture fallback.
-- [ ] #2 correct spawns, bounds and feature references.
+- [x] #1 Production map loads without fixture fallback.
+- [x] #2 correct spawns, bounds and feature references.
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Inspect the default production asset path, startup preset, and validation entry point.
+2. Load level-001 through the real level-definition validator and confirm all production maps, spawns, bounds, goals, barriers, checkpoints, and feature references.
+3. Run the native game from the default startup path and check for map or asset load failures.
+4. Record evidence and close the task through the Backlog CLI; make only a focused fix if verification finds a defect.
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Started after TASK-49. TASK-49 promotes the existing numbered maps and points the default loader at assets/levels/level-001.tmx; this task verifies production registration, runtime startup and validation against that source.
+
+Verification: default_gameplay_level_points_at_level_001 confirms the runtime default asset is levels/level-001.tmx. numbered_production_maps_validate_with_unique_ids validates all four production maps; level_001_has_safe_spawns_goal_checkpoint_and_reversed_gates covers starts, bounds, checkpoint, barriers and feature references. The full workspace suite passed (140 tests), and the native cargo run started with no TMX, TSX, tileset or map-validation errors. Tiled also parsed all four maps. The run logged a window-monitor selection warning in this environment; this is unrelated to production asset loading. No map layout defects were found and no Task-50 code edits were needed.
+<!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Verified production registration and loading after Task-49: the default points to assets/levels/level-001.tmx; all four production maps validate, with level-001 starts, bounds and feature objects covered by tests. The native app launched without map or asset load errors. The full 140-test workspace suite and Tiled parsing passed. No code change was needed for this verification task.
+<!-- SECTION:FINAL_SUMMARY:END -->
