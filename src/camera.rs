@@ -249,7 +249,7 @@ mod tests {
     use crate::{
         model::{GameTuning, PlayerId, PlayerIdentity},
         player::PlayerBody,
-        world::level::{CollisionGeometry, WorldRect},
+        world::level::{CollisionGeometry, LevelDefinition, LevelObject, WorldRect},
     };
 
     fn level_bounds(min_y: f32, max_y: f32) -> WorldRect {
@@ -417,6 +417,68 @@ mod tests {
         let transform = app.world().get::<Transform>(camera).unwrap();
         assert_eq!(transform.translation.x, 24.0);
         assert!((transform.translation.y - 57.6).abs() < 0.001);
+    }
+
+    #[test]
+    fn camera_tracks_northward_movement_in_the_scrolling_fixture() {
+        let level = LevelDefinition::load_validated(
+            "assets/fixtures/level-scroll.tmx",
+            &["invert_controls", "swap_abilities"],
+            &["intro_default"],
+        )
+        .expect("scrolling fixture should validate");
+        let positions = PlayerId::ALL.map(|player_id| {
+            let character = player_id.character();
+            level
+                .objects
+                .iter()
+                .find_map(|object| match object {
+                    LevelObject::Spawn {
+                        character: spawn_character,
+                        position,
+                        ..
+                    } if *spawn_character == character => Some(*position),
+                    _ => None,
+                })
+                .expect("fixture has a spawn for each player")
+        });
+        let mut app = App::new();
+        app.insert_resource(GameTuning::default())
+            .insert_resource(level.collision_geometry())
+            .add_systems(Update, follow_camera);
+        let camera = app
+            .world_mut()
+            .spawn((GameCamera, Transform::default()))
+            .id();
+        let players: Vec<_> = PlayerId::ALL
+            .into_iter()
+            .zip(positions)
+            .map(|(player_id, position)| {
+                app.world_mut()
+                    .spawn((
+                        PlayerIdentity::for_player(player_id),
+                        PlayerBody {
+                            half_extents: Vec2::splat(16.0),
+                        },
+                        Transform::from_translation(position.extend(2.0)),
+                    ))
+                    .id()
+            })
+            .collect();
+
+        app.update();
+        let south_camera_y = app.world().get::<Transform>(camera).unwrap().translation.y;
+        for player in players {
+            app.world_mut()
+                .get_mut::<Transform>(player)
+                .unwrap()
+                .translation
+                .y += 512.0;
+        }
+        app.update();
+        let north_camera_y = app.world().get::<Transform>(camera).unwrap().translation.y;
+
+        assert!(north_camera_y > south_camera_y + 100.0);
     }
 
     #[test]

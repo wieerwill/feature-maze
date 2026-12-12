@@ -793,6 +793,45 @@ mod tests {
     }
 
     #[test]
+    fn scrolling_fixture_has_southern_spawns_northern_goal_and_open_bounds() {
+        let level = LevelDefinition::load_validated(
+            "assets/fixtures/level-scroll.tmx",
+            &["invert_controls", "swap_abilities"],
+            &["intro_default"],
+        )
+        .expect("scrolling fixture should satisfy the co-op schema");
+        let geometry = level.collision_geometry();
+        let spawns: Vec<_> = level
+            .objects
+            .iter()
+            .filter_map(|object| match object {
+                LevelObject::Spawn { position, .. } => Some(*position),
+                _ => None,
+            })
+            .collect();
+        let goal = level.objects.iter().find_map(|object| match object {
+            LevelObject::Goal { bounds, .. } => Some(*bounds),
+            _ => None,
+        });
+
+        assert_eq!(level.id, LevelId::new(8));
+        assert_eq!(level.size_tiles, bevy::prelude::UVec2::new(32, 40));
+        assert_eq!(spawns.len(), 2);
+        assert!(spawns.iter().all(|position| position.y < 0.0));
+        assert!((spawns[0].y - spawns[1].y).abs() < 0.001);
+        assert!(goal.unwrap().min.y > 500.0);
+        assert_eq!(geometry.solids.len(), 5);
+        assert_eq!(geometry.traversals.len(), 2);
+        assert_eq!(
+            geometry.bounds,
+            Some(WorldRect {
+                min: Vec2::new(-512.0, -640.0),
+                max: Vec2::new(512.0, 640.0),
+            })
+        );
+    }
+
+    #[test]
     fn absolute_paths_are_rejected_and_registry_ids_do_not_overwrite() {
         assert!(
             LevelDefinition::load("/absolute/level.tmx")

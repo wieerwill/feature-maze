@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2026-12-11T22:10:33Z'
-updated_date: '2026-12-12T10:12:14Z'
+updated_date: '2026-12-12T11:29:53Z'
 labels:
   - seed-M1-21
   - priority-P0
@@ -27,6 +27,20 @@ dependencies:
 documentation:
   - requirements.md
   - README.md
+modified_files:
+  - README.md
+  - assets/demo_topdown/README.md
+  - assets/fixtures/README.md
+  - assets/fixtures/level-scroll.tmx
+  - assets/tilesets/README.md
+  - assets/tilesets/LICENSE-CC0.txt
+  - assets/tilesets/sokoban-32.png
+  - assets/tilesets/sokoban-32.tsx
+  - src/camera.rs
+  - src/player/mod.rs
+  - src/world.rs
+  - src/world/level.rs
+  - src/world/lifecycle.rs
 priority: high
 type: task
 ordinal: 28000
@@ -67,17 +81,21 @@ Boundary: Implement only the steps above. Referenced requirements may be complet
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [x] #1 M1 gate passed on fixture.
+- [ ] #1 M1 gate passed on fixture.
 - [x] #2 all movement invariants verified or explicit blocker.
 - [x] #3 no combat required.
+- [x] #4 The disposable gameplay fixture uses the licensed demo tileset, 32x40 map data, layered visuals and gameplay objects, southern spawns, northern routes, and enough height for vertical camera follow.
 <!-- AC:END -->
 
 ## Implementation Plan
 
 <!-- SECTION:PLAN:BEGIN -->
-1. Review the completed M1 dependency tasks and their verification evidence against the movement milestone acceptance criteria.
-2. Record automated results, the user-confirmed fullscreen check, and hardware/manual verification limits.
-3. Present the concrete M1 fixture review for human acceptance; do not begin M2 before the gate is accepted.
+1. Inspect the upstream house map structure and the current co-op schema, preserving the existing production-map boundary.
+2. Add a 32px derivative of the licensed Kenney atlas, an external co-op tileset, and adjacent CC0 provenance.
+3. Create a 32-column, 40-row disposable gameplay fixture with layered ground, decoration, collision, traversal, and gameplay data; place both starts in the south and routes toward a north goal.
+4. Load the new fixture in the game and prevent the starter preview map from overlapping gameplay.
+5. Add automated checks for the fixture dimensions, relative assets, parsed objects, collision/traversal behavior, and camera scrolling.
+6. Run the required Nix checks, inspect the map in Tiled, launch the game, and record acceptance evidence and remaining human review limits.
 <!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
@@ -86,4 +104,12 @@ Boundary: Implement only the steps above. Referenced requirements may be complet
 Review evidence: TASK-20 through TASK-28 prerequisites are complete. Latest full required Nix sequence passed with 51 tests, including independent movement, static/world and player collision, character-only traversal, fixed fullscreen viewport, camera feasibility and edge behavior, joint movement limits, simulated gamepad disconnect, explicit same-slot rejoin, neutral resume gating, and paused virtual time. User confirmed 16:9 fullscreen fills the display; F11 toggle is nonessential and removed. Hardware controller unplug/reconnect and a full human fixture playthrough remain unverified. M1 acceptance is pending human review; no M2 work started.
 
 User-reported runtime startup panic fixed: the camera follow system now uses disjoint camera/player Transform queries. Regression test initializes the system with both entity types. Required Nix sequence passes with 52 tests, and cargo run remains active without the B0001 panic. M1 human acceptance remains pending.
+
+Gate review refresh (2026-12-12): Inspected requirements I-01, I-03, W-01 through W-07 and the current player, camera, pause, level-geometry, and fixture code. In nix develop, cargo fmt --all, cargo check --locked, cargo clippy --workspace --all-targets --all-features -- -D warnings, and cargo test --workspace --locked all passed; 52 tests passed. Coverage includes wall/world bounds, player contact and retreat, character-specific traversal, outward camera separation limits, north-biased framing, 16:9 viewport sizing, pause/rejoin state, and fixture parsing. The movement unit tests use explicit CollisionGeometry; they do not execute a full interactive playthrough on the loaded fixture.
+
+Runtime check: nix develop -c cargo run stayed active for about 14 seconds without a startup panic. The host logged: "Can't select current monitor on window creation or cannot find current monitor!" The process was stopped with Ctrl-C. The user previously confirmed the fullscreen fixture fills a 16:9 display; F11 switching is nonessential.
+
+Acceptance review: AC #1 is unchecked because the required human end-to-end fixture walkthrough through solids, exclusive paths, camera extremes, and pause has not been completed. AC #2 remains satisfied by automated movement coverage plus explicit hardware limitations: physical gamepad modes and unplug/rejoin remain unverified. AC #3 remains satisfied; combat is outside M1 scope. Await human M1 gate review before starting M2.
+
+Map expansion (2026-12-12): Added a 32px nearest-neighbor derivative of the Kenney Sokoban CC0 atlas with the license copied beside the source and derivative. Added the disposable 32x40 level-scroll.tmx with Ground and Decoration tile layers plus Collision, Traversal, and Gameplay object layers, south starts, north goal, example obstacles, and character-only routes. The runtime now loads this fixture for gameplay and removes the lobby preview on transition. Verified in the pinned Nix shell: cargo fmt --all, cargo check --locked, clippy with -D warnings, and cargo test --workspace --locked (58 passed); Tiled 1.12.2 opened and exported the fixture as 32x40 with all five expected layers and one local tileset; just context passed. AC #4 is verified. Full human walkthrough of the fixture and M1 gate acceptance remain pending.
 <!-- SECTION:NOTES:END -->

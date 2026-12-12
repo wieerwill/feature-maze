@@ -352,7 +352,7 @@ mod tests {
             AbilityKind, AbilitySlot, AbilitySlots, CharacterKind, GameTuning, PlayerId,
             PlayerIdentity,
         },
-        world::level::{CollisionGeometry, TraversalRect, WorldRect},
+        world::level::{CollisionGeometry, LevelDefinition, TraversalRect, WorldRect},
     };
 
     #[test]
@@ -528,6 +528,61 @@ mod tests {
 
             assert_eq!(position.x > 40.0, should_cross);
         }
+    }
+
+    #[test]
+    fn scrolling_fixture_uses_authored_solids_traversals_and_world_bounds() {
+        let level = LevelDefinition::load_validated(
+            "assets/fixtures/level-scroll.tmx",
+            &["invert_controls", "swap_abilities"],
+            &["intro_default"],
+        )
+        .expect("scrolling fixture should validate");
+        let geometry = level.collision_geometry();
+        let half_extents = Vec2::splat(16.0);
+        let solid = geometry.solids[0];
+        let solid_start = Vec2::new(solid.min.x - 64.0, (solid.min.y + solid.max.y) / 2.0);
+        let stopped = resolve_player_movement(
+            solid_start,
+            Vec2::new(128.0, 0.0),
+            CharacterKind::Witch,
+            half_extents,
+            &geometry,
+        );
+        assert!((stopped.x + half_extents.x - solid.min.x).abs() < 0.001);
+
+        for traversal in &geometry.traversals {
+            let start = Vec2::new(
+                traversal.bounds.min.x - 64.0,
+                (traversal.bounds.min.y + traversal.bounds.max.y) / 2.0,
+            );
+            let delta = Vec2::new(traversal.bounds.max.x - start.x + 64.0, 0.0);
+            let allowed = resolve_player_movement(
+                start,
+                delta,
+                traversal.allowed_character,
+                half_extents,
+                &geometry,
+            );
+            let other = match traversal.allowed_character {
+                CharacterKind::Witch => CharacterKind::Druid,
+                CharacterKind::Druid => CharacterKind::Witch,
+            };
+            let blocked = resolve_player_movement(start, delta, other, half_extents, &geometry);
+
+            assert!(allowed.x > traversal.bounds.max.x);
+            assert!((blocked.x + half_extents.x - traversal.bounds.min.x).abs() < 0.001);
+        }
+
+        let bounds = geometry.bounds.unwrap();
+        let edge = resolve_player_movement(
+            Vec2::new(bounds.max.x - 64.0, 0.0),
+            Vec2::new(128.0, 0.0),
+            CharacterKind::Witch,
+            half_extents,
+            &geometry,
+        );
+        assert_eq!(edge.x, bounds.max.x - half_extents.x);
     }
 
     #[test]

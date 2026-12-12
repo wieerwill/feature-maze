@@ -1,8 +1,18 @@
-Demo maps, tileset, and shader from bevy_ecs_tiled 0.16.1, commit
-`ac3ab002702c573d03ccbadac8c51f6e25f5a953`:
+# Upstream demo reference assets
+
+The maps, tileset, and shader in this directory are from `bevy_ecs_tiled`
+0.16.1, commit `ac3ab002702c573d03ccbadac8c51f6e25f5a953`:
 https://github.com/adrien-bon/bevy_ecs_tiled/tree/ac3ab002702c573d03ccbadac8c51f6e25f5a953/assets/demo_topdown
 
-The upstream code and shader use the MIT license (see LICENSE-MIT).
-The Kenney Sokoban artwork uses CC0; see kenney_sokoban-pack/License.txt.
+The upstream code and shader use the MIT license (see `LICENSE-MIT`). The
+Kenney Sokoban artwork uses CC0; see
+`kenney_sokoban-pack/License.txt`.
 
-These are reference assets only. Their maps use properties from the upstream mouse-driven demo and are not loaded by the current co-op game. The co-op runtime does not include that demo's navigation, picking, interaction, or highlight modules. For playable co-op levels, follow the Tiled authoring contract in the repository README and author maps separately under `assets/levels/`.
+The original demo maps, tileset, and shader remain reference files. The co-op
+game does not load their demo-specific navigation or interaction properties,
+and does not include the upstream navigation, picking, interaction, or
+highlight modules.
+
+The co-op disposable gameplay fixture uses a 32px nearest-neighbor derivative
+of the Kenney atlas. The derivative, co-op tileset, and a copy of the CC0
+license are in `assets/tilesets/`.

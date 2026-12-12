@@ -23,8 +23,8 @@ pub struct LevelLifecycleConfig {
 impl Default for LevelLifecycleConfig {
     fn default() -> Self {
         Self {
-            definition_path: "assets/fixtures/level-schema.tmx".into(),
-            asset_path: "fixtures/level-schema.tmx".into(),
+            definition_path: "assets/fixtures/level-scroll.tmx".into(),
+            asset_path: "fixtures/level-scroll.tmx".into(),
             feature_ids: FEATURES.iter().map(|id| (*id).into()).collect(),
             preset_ids: PRESETS.iter().map(|id| (*id).into()).collect(),
         }
@@ -250,7 +250,7 @@ mod tests {
     use super::{
         AuthoredLevelObject, LevelLifecycle, LevelLifecycleConfig, LevelLoadStatus, LevelOwned,
         PlayerFacing, PlayerIdentity, PlayerSpawnId, despawn_level_entities, fail_load,
-        spawn_level_objects,
+        load_validated_level, spawn_level_objects,
     };
     use crate::{
         model::{CharacterKind, PlayerId},
@@ -277,6 +277,15 @@ mod tests {
             }
             _ => {}
         }
+    }
+
+    #[test]
+    fn default_level_config_loads_the_north_scrolling_fixture() {
+        let config = LevelLifecycleConfig::default();
+        let definition = load_validated_level(&config).expect("gameplay fixture should validate");
+
+        assert_eq!(config.asset_path, "fixtures/level-scroll.tmx");
+        assert_eq!(definition.size_tiles, UVec2::new(32, 40));
     }
 
     #[test]

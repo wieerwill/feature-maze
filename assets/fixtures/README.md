@@ -1,5 +1,15 @@
-# Disposable Tiled fixture
+# Disposable Tiled fixtures
 
-`starter.tmx`, `starter.tsx`, and `starter.png` are original integration test assets. They are not production levels.
+`starter.tmx`, `starter.tsx`, and `starter.png` are original loader and lobby
+preview assets. They are not production levels.
 
-The loader setup follows the `demo_topdown` loading pattern from `bevy_ecs_tiled` 0.16.0 by Adrien Bon and contributors, distributed under MIT: https://github.com/adrien-bon/bevy_ecs_tiled/tree/main/examples/demo_topdown. No upstream source files or artwork were copied.
+`level-schema.tmx` is a small schema and parser test fixture. `level-scroll.tmx`
+is the disposable gameplay fixture loaded after both players join. It has a
+32-column, 40-row map with south-side starts, northward routes, solid and
+character-only traversal objects, and a goal. It uses the licensed derivative
+documented in `assets/tilesets/README.md`.
+
+The loader pattern follows the `demo_topdown` example from
+`bevy_ecs_tiled` 0.16.0 by Adrien Bon and contributors, distributed under MIT:
+https://github.com/adrien-bon/bevy_ecs_tiled/tree/main/examples/demo_topdown.
+Production levels remain human-authored under `assets/levels/`.
