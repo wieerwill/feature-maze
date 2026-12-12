@@ -49,15 +49,39 @@ mod tests {
     use bevy::{prelude::*, state::app::StatesPlugin};
     use bevy_ecs_tiled::tiled::Loader;
 
-    use super::{DEFAULT_LEVEL_DEFINITION_PATH, LobbyPreview, unload_lobby_preview};
+    use super::{
+        DEFAULT_LEVEL_ASSET_PATH, DEFAULT_LEVEL_DEFINITION_PATH, LobbyPreview, unload_lobby_preview,
+    };
     use crate::state::{GameFlowPlugin, GameState};
 
+    const TEST_LEVEL_PATH: &str = "assets/fixtures/first-level.tmx";
+
     #[test]
-    fn default_level_has_visual_and_gameplay_layers_with_local_tileset() {
+    fn default_gameplay_level_points_at_the_scrolling_map() {
+        assert_eq!(DEFAULT_LEVEL_ASSET_PATH, "fixtures/level-scroll.tmx");
+        assert_eq!(
+            DEFAULT_LEVEL_DEFINITION_PATH,
+            "assets/fixtures/level-scroll.tmx"
+        );
+    }
+
+    #[test]
+    fn default_level_asset_resolves_its_relative_tileset_and_image() {
         let mut loader = Loader::new();
         let map = loader
             .load_tmx_map(DEFAULT_LEVEL_DEFINITION_PATH)
             .expect("default level should resolve its relative tileset and image");
+
+        assert_eq!((map.width, map.height), (32, 40));
+        assert_eq!(map.tilesets().len(), 1);
+    }
+
+    #[test]
+    fn first_level_fixture_has_visual_and_gameplay_layers_with_local_tileset() {
+        let mut loader = Loader::new();
+        let map = loader
+            .load_tmx_map(TEST_LEVEL_PATH)
+            .expect("test fixture should resolve its relative tileset and image");
 
         assert_eq!((map.width, map.height), (32, 40));
         assert_eq!(map.tilesets().len(), 1);
@@ -70,7 +94,7 @@ mod tests {
             ["Ground", "Decoration", "Collision", "Traversal", "Gameplay"]
         );
         assert!(layers[0].as_tile_layer().unwrap().get_tile(0, 0).is_some());
-        assert!(layers[1].as_tile_layer().unwrap().get_tile(15, 2).is_some());
+        assert!(layers[1].as_tile_layer().unwrap().get_tile(0, 0).is_some());
         assert!(
             layers[2..]
                 .iter()

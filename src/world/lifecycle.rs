@@ -526,11 +526,22 @@ mod tests {
     }
 
     #[test]
-    fn default_level_config_loads_the_north_scrolling_fixture() {
-        let config = LevelLifecycleConfig::default();
+    fn default_gameplay_map_validates() {
+        let definition = load_validated_level(&LevelLifecycleConfig::default())
+            .expect("the map the game starts must validate");
+
+        assert_eq!(definition.size_tiles, UVec2::new(32, 40));
+    }
+
+    #[test]
+    fn scrolling_fixture_config_loads_and_validates() {
+        let config = LevelLifecycleConfig {
+            definition_path: "assets/fixtures/level-scroll.tmx".into(),
+            asset_path: "fixtures/level-scroll.tmx".into(),
+            ..LevelLifecycleConfig::default()
+        };
         let definition = load_validated_level(&config).expect("gameplay fixture should validate");
 
-        assert_eq!(config.asset_path, "fixtures/level-scroll.tmx");
         assert_eq!(definition.size_tiles, UVec2::new(32, 40));
         assert!(
             config
@@ -546,6 +557,19 @@ mod tests {
                 .count(),
             1
         );
+    }
+
+    #[test]
+    fn first_level_fixture_config_loads_and_validates() {
+        let config = LevelLifecycleConfig {
+            definition_path: "assets/fixtures/first-level.tmx".into(),
+            asset_path: "fixtures/first-level.tmx".into(),
+            ..LevelLifecycleConfig::default()
+        };
+        let definition =
+            load_validated_level(&config).expect("first level fixture should validate");
+
+        assert_eq!(definition.size_tiles, UVec2::new(32, 40));
     }
 
     #[test]
