@@ -894,6 +894,43 @@ mod tests {
     }
 
     #[test]
+    fn numbered_followup_fixtures_validate_with_unique_ids() {
+        let fixtures = [
+            ("assets/fixtures/level-002.tmx", 9, 40),
+            ("assets/fixtures/level-003.tmx", 10, 40),
+            ("assets/fixtures/level-004.tmx", 11, 44),
+        ];
+
+        for (path, level_id, height) in fixtures {
+            let level = LevelDefinition::load_validated(
+                path,
+                &["invert_controls", "swap_abilities"],
+                &["intro_default"],
+            )
+            .unwrap_or_else(|error| panic!("{path}: {error}"));
+
+            assert_eq!(level.id, LevelId::new(level_id));
+            assert_eq!(level.size_tiles, bevy::prelude::UVec2::new(32, height));
+            assert_eq!(
+                level
+                    .objects
+                    .iter()
+                    .filter(|object| matches!(object, LevelObject::Spawn { .. }))
+                    .count(),
+                2
+            );
+            assert_eq!(
+                level
+                    .objects
+                    .iter()
+                    .filter(|object| matches!(object, LevelObject::Goal { .. }))
+                    .count(),
+                1
+            );
+        }
+    }
+
+    #[test]
     fn absolute_paths_are_rejected_and_registry_ids_do_not_overwrite() {
         assert!(
             LevelDefinition::load("/absolute/level.tmx")
