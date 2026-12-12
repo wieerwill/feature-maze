@@ -1,8 +1,10 @@
 # Disposable Tiled fixtures
 
 `first-level.tmx` is the default playable map, shown in the lobby and loaded
-for gameplay after both players join. It is the starting point for future map
-work. The 32-column, 40-row map has south-side starts, northward routes, solid
+for gameplay after both players join. Reaching its north goal loads
+`second-level.tmx`, then `third-level.tmx`, then `fourth-level.tmx`; each map
+uses a unique `level_id` (8 through 11) and the shared `intro_default` preset.
+The 32-column, 40-row first map has south-side starts, northward routes, solid
 and character-only traversal objects, and a goal. It uses the licensed
 derivative documented in `assets/tilesets/README.md`.
 
