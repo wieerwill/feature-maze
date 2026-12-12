@@ -500,7 +500,10 @@ mod tests {
         player::{PlayerBody, PlayerFacing},
         state::{GameFlowPlugin, GameState},
         world::{
-            level::{BarrierGeometry, BarrierState, CollisionGeometry, TraversalRect, WorldRect},
+            level::{
+                BarrierGeometry, BarrierState, CollisionGeometry, LevelDefinition, TraversalRect,
+                WorldRect,
+            },
             lifecycle::LevelOwned,
         },
     };
@@ -898,6 +901,79 @@ mod tests {
 
         assert!(app.world().get::<BarrierState>(second).is_none());
         assert!(app.world().get::<Projectile>(blue_projectile).is_none());
+        assert!(
+            app.world()
+                .resource::<CollisionGeometry>()
+                .barriers
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn matching_projectiles_open_both_level_001_gates_from_their_character_routes() {
+        let level = LevelDefinition::load_validated(
+            "assets/levels/level-001.tmx",
+            &["invert_controls", "swap_abilities"],
+            &["intro_default"],
+        )
+        .expect("production level should validate");
+        let geometry = level.collision_geometry();
+        let mut app = ability_collision_test_app();
+        *app.world_mut().resource_mut::<CollisionGeometry>() = geometry.clone();
+
+        for barrier in &geometry.barriers {
+            let render_color = match barrier.color {
+                AbilityKind::RedFireball => Color::srgb(0.82, 0.16, 0.14),
+                AbilityKind::BlueFireball => Color::srgb(0.18, 0.35, 0.86),
+            };
+            app.world_mut().spawn((
+                LevelOwned,
+                BarrierState {
+                    id: barrier.id,
+                    color: barrier.color,
+                },
+                Sprite::from_color(render_color, barrier.bounds.max - barrier.bounds.min),
+                Transform::from_translation(
+                    ((barrier.bounds.min + barrier.bounds.max) / 2.0).extend(1.0),
+                ),
+            ));
+        }
+
+        let blue_shot = app
+            .world_mut()
+            .spawn((
+                Projectile {
+                    owner: PlayerId::One,
+                    ability: AbilityKind::BlueFireball,
+                    direction: Vec2::Y,
+                    has_reflected: false,
+                    remaining_range_world_units: 1000.0,
+                    remaining_lifetime_seconds: 5.0,
+                },
+                Transform::from_xyz(-432.0, 256.0, 2.0),
+            ))
+            .id();
+        let red_shot = app
+            .world_mut()
+            .spawn((
+                Projectile {
+                    owner: PlayerId::Two,
+                    ability: AbilityKind::RedFireball,
+                    direction: Vec2::Y,
+                    has_reflected: false,
+                    remaining_range_world_units: 1000.0,
+                    remaining_lifetime_seconds: 5.0,
+                },
+                Transform::from_xyz(112.0, 480.0, 2.0),
+            ))
+            .id();
+
+        advance_collision_test_app(&mut app);
+
+        let mut barriers = app.world_mut().query::<&BarrierState>();
+        assert_eq!(barriers.iter(app.world()).count(), 0);
+        assert!(app.world().get::<Projectile>(blue_shot).is_none());
+        assert!(app.world().get::<Projectile>(red_shot).is_none());
         assert!(
             app.world()
                 .resource::<CollisionGeometry>()
