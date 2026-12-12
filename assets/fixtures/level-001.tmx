@@ -132,7 +132,11 @@
    </properties>
    <point/>
   </object>
-  <object id="10" name="North reunion goal" type="Goal" x="512" y="64" width="64" height="32"/>
+  <object id="10" name="North reunion goal" type="Goal" x="512" y="64" width="64" height="32">
+   <properties>
+    <property name="destination" value="level-002.tmx"/>
+   </properties>
+  </object>
   <object id="34" name="Control inversion trap" type="Trap" x="448" y="1152" width="64" height="32">
    <properties>
     <property name="feature_id" value="invert_controls"/>

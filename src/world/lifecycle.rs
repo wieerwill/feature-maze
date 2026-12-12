@@ -1,5 +1,6 @@
 use bevy::{asset::RecursiveDependencyLoadState, prelude::*};
 use bevy_ecs_tiled::prelude::{TiledMap, TiledMapAsset, TilemapAnchor};
+use std::path::Path;
 
 use crate::{
     abilities::AbilityResources,
@@ -32,6 +33,23 @@ impl Default for LevelLifecycleConfig {
             asset_path: DEFAULT_LEVEL_ASSET_PATH.into(),
             feature_registry: FeatureRegistry::default(),
         }
+    }
+}
+
+impl LevelLifecycleConfig {
+    pub(crate) fn select_destination(&mut self, destination: &str) {
+        self.definition_path = Path::new(&self.definition_path)
+            .parent()
+            .unwrap_or(Path::new(""))
+            .join(destination)
+            .display()
+            .to_string();
+        self.asset_path = Path::new(&self.asset_path)
+            .parent()
+            .unwrap_or(Path::new(""))
+            .join(destination)
+            .display()
+            .to_string();
     }
 }
 
@@ -988,6 +1006,22 @@ mod tests {
         fail_load(&mut lifecycle, &mut next_state, error.clone());
         assert_eq!(lifecycle.status, LevelLoadStatus::Failed);
         assert_eq!(lifecycle.error.as_deref(), Some(error.as_str()));
+        assert!(matches!(next_state, NextState::Pending(GameState::Lobby)));
+    }
+
+    #[test]
+    fn missing_goal_destination_fails_back_to_the_lobby() {
+        let mut config = LevelLifecycleConfig::default();
+        config.select_destination("missing-level.tmx");
+        let error = load_validated_level(&config)
+            .expect_err("a missing goal destination must not enter gameplay");
+
+        assert!(error.contains("assets/fixtures/missing-level.tmx"));
+        let mut lifecycle = LevelLifecycle::default();
+        let mut next_state = NextState::Unchanged;
+        fail_load(&mut lifecycle, &mut next_state, error);
+
+        assert_eq!(lifecycle.status, LevelLoadStatus::Failed);
         assert!(matches!(next_state, NextState::Pending(GameState::Lobby)));
     }
 

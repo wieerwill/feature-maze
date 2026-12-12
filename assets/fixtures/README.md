@@ -1,13 +1,13 @@
 # Disposable Tiled fixtures
 
 `level-001.tmx` is the default playable map, shown in the lobby and loaded for
-gameplay after both players join. The additional numbered fixtures are
-`level-002.tmx`, `level-003.tmx`, and `level-004.tmx`. Together, these maps use
-stable `level_id` values 8 through 11 and the shared `intro_default` preset.
-Only `level-001.tmx` is currently loaded by the game; level progression is a
-later feature. The first map has south-side starts, northward routes, solid
-and character-only traversal objects, a trap, and a goal. All maps use the
-licensed derivative documented in `assets/tilesets/README.md`.
+gameplay after both players join. Its goal routes to `level-002.tmx`, which
+routes to `level-003.tmx`, then `level-004.tmx`. The final goal has no
+destination and completes the run. Together, these maps use stable `level_id`
+values 8 through 11 and the shared `intro_default` preset. The first map has
+south-side starts, northward routes, solid and character-only traversal
+objects, a trap, and a goal. All maps use the licensed derivative documented
+in `assets/tilesets/README.md`.
 
 `level-schema.tmx` and `level-schema.tsx` are retained only for schema and
 parser tests. The tileset references `starter.png`, which remains as its test

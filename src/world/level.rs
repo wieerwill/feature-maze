@@ -1,6 +1,6 @@
 use std::{
     collections::{HashMap, HashSet},
-    path::Path,
+    path::{Component as PathComponent, Path},
 };
 
 use bevy::prelude::{Component, Resource, UVec2, Vec2};
@@ -110,6 +110,7 @@ pub enum LevelObject {
     Goal {
         id: StableObjectId,
         bounds: WorldRect,
+        destination: Option<String>,
     },
 }
 
@@ -282,12 +283,15 @@ impl LevelDefinition {
                                 checkpoints.insert(id);
                             }
                         }
-                        LevelObject::Goal { .. } => {
+                        LevelObject::Goal { destination, .. } => {
                             goal_count += 1;
                             if size.x < 64.0 || size.y < 32.0 {
                                 return Err(format!(
                                     "{context}: goal must fit both player bodies (at least 64 by 32 world units)"
                                 ));
+                            }
+                            if let Some(destination) = destination {
+                                validate_goal_destination(destination, &context)?;
                             }
                         }
                         _ => {}
@@ -323,8 +327,8 @@ impl LevelDefinition {
                 "Gameplay must contain exactly one Witch and one Druid spawn",
             ));
         }
-        if goal_count != 1 {
-            return Err(fail("map must contain exactly one goal"));
+        if goal_count == 0 {
+            return Err(fail("map must contain at least one goal"));
         }
         if !preset_ids.contains(&self.initial_preset.as_str()) {
             return Err(fail(&format!(
@@ -449,9 +453,8 @@ impl LevelDefinition {
                 let context = format!("{} object {}", map.source.display(), object.id());
                 let allowed_properties: &[&str] =
                     match (layer.name.as_str(), object.user_type.as_str()) {
-                        ("Collision", "Solid")
-                        | ("Traversal", "WitchOnly" | "DruidOnly")
-                        | ("Gameplay", "Goal") => &[],
+                        ("Collision", "Solid") | ("Traversal", "WitchOnly" | "DruidOnly") => &[],
+                        ("Gameplay", "Goal") => &["destination"],
                         ("Gameplay", "Spawn") => &["character"],
                         ("Gameplay", "Barrier") => &["color"],
                         ("Gameplay", "Trap" | "Checkpoint") => &["feature_id"],
@@ -520,6 +523,7 @@ impl LevelDefinition {
                     ("Gameplay", "Goal") => objects.push(LevelObject::Goal {
                         id,
                         bounds: rectangle_bounds(map, tiled_position, &object.shape, &context)?,
+                        destination: goal_destination_property(&object.properties, &context)?,
                     }),
                     (layer, class) => {
                         return Err(format!("{context}: unsupported class {class} on {layer}"));
@@ -690,6 +694,40 @@ fn integer_property(
 
 fn feature_property(properties: &tiled::Properties, context: &str) -> Result<FeatureId, String> {
     string_property(properties, "feature_id", context).map(FeatureId)
+}
+
+fn goal_destination_property(
+    properties: &tiled::Properties,
+    context: &str,
+) -> Result<Option<String>, String> {
+    let Some(value) = properties.get("destination") else {
+        return Ok(None);
+    };
+    let PropertyValue::StringValue(destination) = value else {
+        return Err(format!("{context}: destination must be a string"));
+    };
+    validate_goal_destination(destination, context)?;
+    Ok(Some(destination.clone()))
+}
+
+fn validate_goal_destination(destination: &str, context: &str) -> Result<(), String> {
+    let path = Path::new(destination);
+    if destination.trim().is_empty()
+        || destination.contains('\\')
+        || path.is_absolute()
+        || !path.extension().is_some_and(|extension| extension == "tmx")
+        || path.components().any(|component| {
+            matches!(
+                component,
+                PathComponent::ParentDir | PathComponent::RootDir | PathComponent::Prefix(_)
+            )
+        })
+    {
+        return Err(format!(
+            "{context}: destination must be a relative .tmx path without '..'"
+        ));
+    }
+    Ok(())
 }
 
 fn character_property(
@@ -871,7 +909,11 @@ mod tests {
             })
             .collect();
         let goal = level.objects.iter().find_map(|object| match object {
-            LevelObject::Goal { bounds, .. } => Some(*bounds),
+            LevelObject::Goal {
+                bounds,
+                destination,
+                ..
+            } => Some((*bounds, destination.as_deref())),
             _ => None,
         });
 
@@ -880,7 +922,9 @@ mod tests {
         assert_eq!(spawns.len(), 2);
         assert!(spawns.iter().all(|position| position.y < 0.0));
         assert!((spawns[0].y - spawns[1].y).abs() < 0.001);
-        assert!(goal.unwrap().min.y > 500.0);
+        let (goal_bounds, goal_destination) = goal.unwrap();
+        assert!(goal_bounds.min.y > 500.0);
+        assert_eq!(goal_destination, Some("level-002.tmx"));
         assert_eq!(geometry.solids.len(), 20);
         assert!(geometry.barriers.is_empty());
         assert_eq!(geometry.traversals.len(), 2);
@@ -896,12 +940,22 @@ mod tests {
     #[test]
     fn numbered_followup_fixtures_validate_with_unique_ids() {
         let fixtures = [
-            ("assets/fixtures/level-002.tmx", 9, 40),
-            ("assets/fixtures/level-003.tmx", 10, 40),
-            ("assets/fixtures/level-004.tmx", 11, 44),
+            (
+                "assets/fixtures/level-002.tmx",
+                9,
+                40,
+                Some("level-003.tmx"),
+            ),
+            (
+                "assets/fixtures/level-003.tmx",
+                10,
+                40,
+                Some("level-004.tmx"),
+            ),
+            ("assets/fixtures/level-004.tmx", 11, 44, None),
         ];
 
-        for (path, level_id, height) in fixtures {
+        for (path, level_id, height, destination) in fixtures {
             let level = LevelDefinition::load_validated(
                 path,
                 &["invert_controls", "swap_abilities"],
@@ -911,6 +965,13 @@ mod tests {
 
             assert_eq!(level.id, LevelId::new(level_id));
             assert_eq!(level.size_tiles, bevy::prelude::UVec2::new(32, height));
+            assert_eq!(
+                level.objects.iter().find_map(|object| match object {
+                    LevelObject::Goal { destination, .. } => destination.as_deref(),
+                    _ => None,
+                }),
+                destination
+            );
             assert_eq!(
                 level
                     .objects
@@ -928,6 +989,44 @@ mod tests {
                 1
             );
         }
+    }
+
+    #[test]
+    fn goal_destinations_may_be_absent_or_multiple_but_must_be_safe_relative_tmx_paths() {
+        let features = ["invert_controls", "swap_abilities"];
+        let presets = ["intro_default"];
+        let mut level =
+            LevelDefinition::load_validated("assets/fixtures/level-001.tmx", &features, &presets)
+                .expect("the first fixture should have a valid next destination");
+        let (bounds, first_goal_id) = level
+            .objects
+            .iter()
+            .find_map(|object| match object {
+                LevelObject::Goal { id, bounds, .. } => Some((*bounds, *id)),
+                _ => None,
+            })
+            .unwrap();
+
+        level.objects.push(LevelObject::Goal {
+            id: StableObjectId::new(level.id, 1000),
+            bounds,
+            destination: None,
+        });
+        level.validate(&features, &presets).unwrap();
+
+        if let Some(LevelObject::Goal { destination, .. }) = level
+            .objects
+            .iter_mut()
+            .find(|object| object.id().object() == first_goal_id.object())
+        {
+            *destination = Some("../outside.tmx".into());
+        }
+        assert!(
+            level
+                .validate(&features, &presets)
+                .unwrap_err()
+                .contains("relative .tmx path without '..'")
+        );
     }
 
     #[test]

@@ -4,7 +4,10 @@ use crate::{
     model::{PlayerId, PlayerIdentity},
     player::PlayerBody,
     state::{GameState, GameplaySet},
-    world::{level::LevelObject, lifecycle::AuthoredLevelObject},
+    world::{
+        level::LevelObject,
+        lifecycle::{AuthoredLevelObject, LevelLifecycleConfig},
+    },
 };
 
 #[derive(Component)]
@@ -28,26 +31,43 @@ impl Plugin for GoalPlugin {
 fn evaluate_goal(
     goals: Query<&AuthoredLevelObject>,
     players: Query<(&PlayerIdentity, &PlayerBody, &Transform)>,
+    mut config: ResMut<LevelLifecycleConfig>,
     mut next_state: ResMut<NextState<GameState>>,
 ) {
-    let Some(bounds) = goals.iter().find_map(|object| match &object.0 {
-        LevelObject::Goal { bounds, .. } => Some(*bounds),
-        _ => None,
-    }) else {
+    let mut goals: Vec<_> = goals
+        .iter()
+        .filter_map(|object| match &object.0 {
+            LevelObject::Goal {
+                id,
+                bounds,
+                destination,
+            } => Some((*id, *bounds, destination.as_deref())),
+            _ => None,
+        })
+        .collect();
+    goals.sort_by_key(|(id, _, _)| *id);
+
+    for (_, bounds, destination) in goals {
+        let mut inside = [false; 2];
+        for (identity, body, transform) in &players {
+            let index = match identity.player_id() {
+                PlayerId::One => 0,
+                PlayerId::Two => 1,
+            };
+            inside[index] |=
+                overlaps_goal(transform.translation.truncate(), body.half_extents, bounds);
+        }
+
+        if !inside.into_iter().all(|is_inside| is_inside) {
+            continue;
+        }
+        if let Some(destination) = destination {
+            config.select_destination(destination);
+            GameState::Playing.request_transition(GameState::Loading, &mut next_state);
+        } else {
+            GameState::Playing.request_transition(GameState::Complete, &mut next_state);
+        }
         return;
-    };
-
-    let mut inside = [false; 2];
-    for (identity, body, transform) in &players {
-        let index = match identity.player_id() {
-            PlayerId::One => 0,
-            PlayerId::Two => 1,
-        };
-        inside[index] |= overlaps_goal(transform.translation.truncate(), body.half_extents, bounds);
-    }
-
-    if inside.into_iter().all(|is_inside| is_inside) {
-        GameState::Playing.request_transition(GameState::Complete, &mut next_state);
     }
 }
 
@@ -111,26 +131,31 @@ mod tests {
         state::{GameFlowPlugin, GameState},
         world::{
             level::{LevelObject, WorldRect},
-            lifecycle::AuthoredLevelObject,
+            lifecycle::{AuthoredLevelObject, LevelLifecycleConfig},
         },
     };
 
-    fn test_app() -> App {
+    fn test_app(goal_destinations: &[(u32, Option<&str>)]) -> App {
         let mut app = App::new();
         app.add_plugins(StatesPlugin)
             .add_plugins(GameFlowPlugin)
-            .add_plugins(GoalPlugin);
+            .add_plugins(GoalPlugin)
+            .insert_resource(LevelLifecycleConfig::default());
         app.update();
 
         let bounds = WorldRect {
             min: Vec2::new(0.0, 0.0),
             max: Vec2::new(100.0, 100.0),
         };
-        app.world_mut()
-            .spawn(AuthoredLevelObject(LevelObject::Goal {
-                id: StableObjectId::new(LevelId::new(1), 1),
-                bounds,
-            }));
+        for (object_id, destination) in goal_destinations {
+            app.world_mut()
+                .spawn(AuthoredLevelObject(LevelObject::Goal {
+                    id: StableObjectId::new(LevelId::new(1), *object_id),
+                    bounds,
+                    destination: destination.map(str::to_string),
+                }));
+        }
+        app.update();
         app.world_mut().spawn((
             PlayerIdentity::for_player(PlayerId::One),
             PlayerBody {
@@ -179,7 +204,7 @@ mod tests {
 
     #[test]
     fn sequential_nonoverlapping_visits_do_not_complete_but_simultaneous_overlap_completes_once() {
-        let mut app = test_app();
+        let mut app = test_app(&[(1, None)]);
         enter_playing(&mut app);
 
         assert_eq!(
@@ -211,6 +236,38 @@ mod tests {
 
         app.update();
         assert_eq!(completion_overlays(&mut app), 1);
+    }
+
+    #[test]
+    fn simultaneous_overlap_loads_the_reached_goals_sibling_destination() {
+        let mut app = test_app(&[(1, Some("level-002.tmx"))]);
+        enter_playing(&mut app);
+
+        set_position(&mut app, PlayerId::Two, Vec2::new(50.0, 50.0));
+        app.update();
+        app.update();
+
+        assert_eq!(
+            *app.world().resource::<State<GameState>>().get(),
+            GameState::Loading
+        );
+        let config = app.world().resource::<LevelLifecycleConfig>();
+        assert_eq!(config.definition_path, "assets/fixtures/level-002.tmx");
+        assert_eq!(config.asset_path, "fixtures/level-002.tmx");
+        assert_eq!(completion_overlays(&mut app), 0);
+    }
+
+    #[test]
+    fn overlapping_goals_choose_destination_by_stable_object_id() {
+        let mut app = test_app(&[(9, Some("level-002.tmx")), (3, Some("level-003.tmx"))]);
+        enter_playing(&mut app);
+
+        set_position(&mut app, PlayerId::Two, Vec2::new(50.0, 50.0));
+        app.update();
+
+        let config = app.world().resource::<LevelLifecycleConfig>();
+        assert_eq!(config.definition_path, "assets/fixtures/level-003.tmx");
+        assert_eq!(config.asset_path, "fixtures/level-003.tmx");
     }
 
     #[test]

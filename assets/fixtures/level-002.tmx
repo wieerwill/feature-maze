@@ -186,6 +186,10 @@
    </properties>
    <point/>
   </object>
-  <object id="10" name="North reunion goal" type="Goal" x="512" y="64" width="64" height="32"/>
+  <object id="10" name="North reunion goal" type="Goal" x="512" y="64" width="64" height="32">
+   <properties>
+    <property name="destination" value="level-003.tmx"/>
+   </properties>
+  </object>
  </objectgroup>
 </map>
