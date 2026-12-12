@@ -37,6 +37,11 @@ impl Default for LevelLifecycleConfig {
 }
 
 impl LevelLifecycleConfig {
+    pub(crate) fn reset_to_first_level(&mut self) {
+        self.definition_path = DEFAULT_LEVEL_DEFINITION_PATH.into();
+        self.asset_path = DEFAULT_LEVEL_ASSET_PATH.into();
+    }
+
     pub(crate) fn select_destination(&mut self, destination: &str) {
         self.definition_path = Path::new(&self.definition_path)
             .parent()
@@ -92,8 +97,13 @@ impl Plugin for LevelLifecyclePlugin {
                 Update,
                 finish_level_load.run_if(in_state(GameState::Loading)),
             )
+            .add_systems(OnEnter(GameState::Complete), reset_config_to_first_level)
             .add_systems(OnEnter(GameState::Complete), unload_level);
     }
+}
+
+fn reset_config_to_first_level(mut config: ResMut<LevelLifecycleConfig>) {
+    config.reset_to_first_level();
 }
 
 fn begin_level_load(
@@ -367,7 +377,9 @@ mod tests {
     use super::{
         AuthoredCheckpoint, AuthoredLevelObject, LevelLifecycle, LevelLifecycleConfig,
         LevelLoadStatus, LevelOwned, PlayerFacing, PlayerIdentity, PlayerSpawnId,
-        despawn_level_entities, fail_load, load_validated_level, spawn_level_objects, unload_level,
+        despawn_level_entities, fail_load, load_validated_level, reset_config_to_first_level,
+        spawn_level_objects, unload_level, DEFAULT_LEVEL_ASSET_PATH,
+        DEFAULT_LEVEL_DEFINITION_PATH,
     };
     use crate::{
         abilities::{AbilityPlugin, AbilityResources, Projectile},
@@ -541,6 +553,31 @@ mod tests {
             }
             _ => {}
         }
+    }
+
+    #[test]
+    fn entering_complete_resets_the_lifecycle_to_the_first_level() {
+        let mut app = App::new();
+        app.add_plugins(StatesPlugin)
+            .add_plugins(GameFlowPlugin)
+            .insert_resource(LevelLifecycleConfig::default())
+            .add_systems(OnEnter(GameState::Complete), reset_config_to_first_level);
+        app.world_mut()
+            .resource_mut::<LevelLifecycleConfig>()
+            .select_destination("level-004.tmx");
+        assert_eq!(
+            app.world().resource::<LevelLifecycleConfig>().definition_path,
+            "level-004.tmx"
+        );
+
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Complete);
+        app.update();
+
+        let config = app.world().resource::<LevelLifecycleConfig>();
+        assert_eq!(config.definition_path, DEFAULT_LEVEL_DEFINITION_PATH);
+        assert_eq!(config.asset_path, DEFAULT_LEVEL_ASSET_PATH);
     }
 
     #[test]
