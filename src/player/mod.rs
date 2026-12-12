@@ -22,6 +22,12 @@ impl Default for PlayerFacing {
     }
 }
 
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
+pub struct PlayerMovementSegment {
+    pub start: Vec2,
+    pub end: Vec2,
+}
+
 pub struct PlayerPlugin;
 
 impl Plugin for PlayerPlugin {
@@ -61,6 +67,7 @@ fn move_players(
         &mut Transform,
         &mut PlayerFacing,
     )>,
+    mut movement_segments: Query<&mut PlayerMovementSegment>,
 ) {
     let speed = tuning.movement_speed_tiles_per_second * tuning.tile_size_world_units;
     let delta_seconds = time.delta_secs();
@@ -115,6 +122,10 @@ fn move_players(
         };
         transform.translation.x = position.x;
         transform.translation.y = position.y;
+        if let Ok(mut segment) = movement_segments.get_mut(motion.entity) {
+            segment.start = motion.proposal.start;
+            segment.end = position;
+        }
         if motion.intent != Vec2::ZERO {
             facing.0 = motion.intent.normalize();
         }
@@ -306,13 +317,18 @@ fn move_axis(
         );
     }
 
-    for solid in geometry.solids.iter().chain(
-        geometry
-            .traversals
-            .iter()
-            .filter(|traversal| traversal.allowed_character != character)
-            .map(|traversal| &traversal.bounds),
-    ) {
+    for solid in geometry
+        .solids
+        .iter()
+        .chain(geometry.barriers.iter().map(|barrier| &barrier.bounds))
+        .chain(
+            geometry
+                .traversals
+                .iter()
+                .filter(|traversal| traversal.allowed_character != character)
+                .map(|traversal| &traversal.bounds),
+        )
+    {
         let solid_cross_min = coordinate(solid.min, cross_axis);
         let solid_cross_max = coordinate(solid.max, cross_axis);
         if cross + half_cross <= solid_cross_min || cross - half_cross >= solid_cross_max {
@@ -343,16 +359,18 @@ mod tests {
     use bevy::prelude::*;
 
     use super::{
-        PlayerBody, PlayerFacing, PlayerProposal, move_players, players_overlap,
-        resolve_pair_movement_with_camera, resolve_player_movement,
+        PlayerBody, PlayerFacing, PlayerMovementSegment, PlayerProposal, move_players,
+        players_overlap, resolve_pair_movement_with_camera, resolve_player_movement,
     };
     use crate::{
         input::MappedMovementIntent,
         model::{
-            AbilityKind, AbilitySlot, AbilitySlots, CharacterKind, GameTuning, PlayerId,
-            PlayerIdentity,
+            AbilityKind, AbilitySlot, AbilitySlots, CharacterKind, GameTuning, LevelId, PlayerId,
+            PlayerIdentity, StableObjectId,
         },
-        world::level::{CollisionGeometry, LevelDefinition, TraversalRect, WorldRect},
+        world::level::{
+            BarrierGeometry, CollisionGeometry, LevelDefinition, TraversalRect, WorldRect,
+        },
     };
 
     #[test]
@@ -375,6 +393,7 @@ mod tests {
                 },
                 Transform::default(),
                 PlayerFacing::default(),
+                PlayerMovementSegment::default(),
             ))
             .id();
         let druid = app
@@ -386,6 +405,7 @@ mod tests {
                 },
                 Transform::from_xyz(128.0, 0.0, 2.0),
                 PlayerFacing::default(),
+                PlayerMovementSegment::default(),
             ))
             .id();
 
@@ -399,6 +419,20 @@ mod tests {
         assert_eq!(world.get::<Transform>(druid).unwrap().translation.y, -32.0);
         assert_eq!(world.get::<PlayerFacing>(witch).unwrap().0, Vec2::X);
         assert_eq!(world.get::<PlayerFacing>(druid).unwrap().0, Vec2::NEG_Y);
+        assert_eq!(
+            world.get::<PlayerMovementSegment>(witch).unwrap(),
+            &PlayerMovementSegment {
+                start: Vec2::ZERO,
+                end: Vec2::X * 32.0,
+            }
+        );
+        assert_eq!(
+            world.get::<PlayerMovementSegment>(druid).unwrap(),
+            &PlayerMovementSegment {
+                start: Vec2::new(128.0, 0.0),
+                end: Vec2::new(128.0, -32.0),
+            }
+        );
 
         app.world_mut()
             .resource_mut::<MappedMovementIntent>()
@@ -435,6 +469,7 @@ mod tests {
                 min: Vec2::new(20.0, -20.0),
                 max: Vec2::new(40.0, 20.0),
             }],
+            barriers: vec![],
             traversals: vec![],
         };
         let half_extents = Vec2::splat(4.0);
@@ -472,6 +507,42 @@ mod tests {
     }
 
     #[test]
+    fn active_barrier_blocks_movement_until_its_geometry_is_removed() {
+        let mut geometry = CollisionGeometry {
+            bounds: None,
+            solids: vec![],
+            barriers: vec![BarrierGeometry {
+                id: StableObjectId::new(LevelId::new(1), 5),
+                color: AbilityKind::RedFireball,
+                bounds: WorldRect {
+                    min: Vec2::new(20.0, -20.0),
+                    max: Vec2::new(40.0, 20.0),
+                },
+            }],
+            traversals: vec![],
+        };
+
+        let blocked = resolve_player_movement(
+            Vec2::ZERO,
+            Vec2::new(100.0, 0.0),
+            CharacterKind::Witch,
+            Vec2::splat(4.0),
+            &geometry,
+        );
+        assert_eq!(blocked, Vec2::new(16.0, 0.0));
+
+        geometry.barriers.clear();
+        let opened = resolve_player_movement(
+            Vec2::ZERO,
+            Vec2::new(100.0, 0.0),
+            CharacterKind::Witch,
+            Vec2::splat(4.0),
+            &geometry,
+        );
+        assert_eq!(opened, Vec2::new(100.0, 0.0));
+    }
+
+    #[test]
     fn diagonal_corner_motion_slides_without_entering_solid() {
         let solid = WorldRect {
             min: Vec2::splat(20.0),
@@ -480,6 +551,7 @@ mod tests {
         let geometry = CollisionGeometry {
             bounds: None,
             solids: vec![solid],
+            barriers: vec![],
             traversals: vec![],
         };
         let position = resolve_player_movement(
@@ -510,6 +582,7 @@ mod tests {
             let geometry = CollisionGeometry {
                 bounds: None,
                 solids: vec![],
+                barriers: vec![],
                 traversals: vec![TraversalRect {
                     allowed_character,
                     bounds: WorldRect {
@@ -590,6 +663,7 @@ mod tests {
         let geometry = CollisionGeometry {
             bounds: None,
             solids: vec![],
+            barriers: vec![],
             traversals: vec![TraversalRect {
                 allowed_character: CharacterKind::Witch,
                 bounds: WorldRect {
@@ -744,6 +818,7 @@ mod tests {
                 min: Vec2::new(-40.0, -100.0),
                 max: Vec2::new(-20.0, 100.0),
             }],
+            barriers: vec![],
             traversals: vec![],
         };
         let mut proposals = [

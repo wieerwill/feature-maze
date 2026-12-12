@@ -1,5 +1,5 @@
 <?xml version='1.0' encoding='UTF-8'?>
-<map version="1.10" tiledversion="1.12.2" orientation="orthogonal" renderorder="right-down" width="32" height="18" tilewidth="32" tileheight="32" infinite="0" nextlayerid="6" nextobjectid="12">
+<map version="1.10" tiledversion="1.12.2" orientation="orthogonal" renderorder="right-down" width="32" height="18" tilewidth="32" tileheight="32" infinite="0" nextlayerid="6" nextobjectid="15">
  <properties>
   <property name="level_id" type="int" value="7" />
   <property name="initial_preset_id" type="string" value="intro_default" />
@@ -36,6 +36,21 @@
   <object id="11" class="Respawn" x="304" y="144">
    <point /><properties>
     <property name="checkpoint_id" type="int" value="6" />
+    <property name="character" type="string" value="druid" />
+   </properties>
+  </object>
+  <object id="12" class="Checkpoint" x="640" y="384" width="64" height="32">
+   <properties><property name="feature_id" type="string" value="invert_controls" /></properties>
+  </object>
+  <object id="13" class="Respawn" x="656" y="400">
+   <point /><properties>
+    <property name="checkpoint_id" type="int" value="12" />
+    <property name="character" type="string" value="witch" />
+   </properties>
+  </object>
+  <object id="14" class="Respawn" x="688" y="400">
+   <point /><properties>
+    <property name="checkpoint_id" type="int" value="12" />
     <property name="character" type="string" value="druid" />
    </properties>
   </object>

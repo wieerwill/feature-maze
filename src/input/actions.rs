@@ -34,7 +34,25 @@ impl SemanticActionBuffer {
         mem::take(&mut self.0)
     }
 
-    pub(super) fn clear(&mut self) {
+    pub fn take_action(&mut self, action: SemanticAction) -> Vec<ActionEdge> {
+        let mut selected = Vec::new();
+        self.0.retain(|edge| {
+            if edge.action == action {
+                selected.push(*edge);
+                false
+            } else {
+                true
+            }
+        });
+        selected
+    }
+
+    #[cfg(test)]
+    pub(crate) fn push_for_test(&mut self, edge: ActionEdge) {
+        self.push(edge);
+    }
+
+    pub(crate) fn clear(&mut self) {
         self.0.clear();
     }
 }
@@ -198,6 +216,24 @@ mod tests {
             action: SemanticAction::Interact,
         }));
         assert!(buffer.take_pending().is_empty());
+    }
+
+    #[test]
+    fn consuming_cast_edges_preserves_interaction_edges() {
+        let mut buffer = SemanticActionBuffer::default();
+        let cast = ActionEdge {
+            player: PlayerId::One,
+            action: SemanticAction::Cast,
+        };
+        let interact = ActionEdge {
+            player: PlayerId::One,
+            action: SemanticAction::Interact,
+        };
+        buffer.push(cast);
+        buffer.push(interact);
+
+        assert_eq!(buffer.take_action(SemanticAction::Cast), vec![cast]);
+        assert_eq!(buffer.take_pending(), vec![interact]);
     }
 
     #[test]

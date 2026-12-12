@@ -1,11 +1,19 @@
 use bevy::prelude::*;
 
+pub mod abilities;
 pub mod audio;
 pub mod camera;
+pub mod checkpoint;
+pub mod debug;
+pub mod feature_feedback;
+pub mod features;
+pub mod goal;
 pub mod input;
 pub mod model;
 pub mod player;
+pub mod slow_motion;
 pub mod state;
+pub mod ui;
 pub mod world;
 
 fn main() {
@@ -25,10 +33,18 @@ fn main() {
         )
         .init_resource::<model::GameTuning>()
         .add_plugins(state::GameFlowPlugin)
+        .add_plugins(debug::DebugPlugin)
+        .add_plugins(abilities::AbilityPlugin)
+        .add_plugins(features::FeaturePlugin)
+        .add_plugins(feature_feedback::FeatureFeedbackPlugin)
+        .add_plugins(slow_motion::SlowMotionPlugin)
         .add_plugins(audio::GameplayMusicPlugin)
         .add_plugins(input::LobbyPlugin)
         .add_plugins(player::PlayerPlugin)
         .add_plugins(camera::ViewportPlugin)
         .add_plugins(world::WorldPlugin)
+        .add_plugins(checkpoint::CheckpointPlugin)
+        .add_plugins(goal::GoalPlugin)
+        .add_plugins(ui::HudPlugin)
         .run();
 }

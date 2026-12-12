@@ -2,25 +2,27 @@ use bevy::{asset::RecursiveDependencyLoadState, prelude::*};
 use bevy_ecs_tiled::prelude::{TiledMap, TiledMapAsset, TilemapAnchor};
 
 use crate::{
-    model::{CharacterKind, PlayerId, PlayerIdentity, StableObjectId},
-    player::{PlayerBody, PlayerFacing},
+    abilities::AbilityResources,
+    checkpoint::{AuthoredCheckpoint, CheckpointRuntime},
+    features::{FeatureRegistry, OneShotTrap},
+    model::{
+        AbilityKind, AbilitySlots, CharacterKind, GameTuning, PlayerId, PlayerIdentity,
+        StableObjectId,
+    },
+    player::{PlayerBody, PlayerFacing, PlayerMovementSegment},
     state::GameState,
 };
 
 use super::{
     DEFAULT_LEVEL_ASSET_PATH, DEFAULT_LEVEL_DEFINITION_PATH,
-    level::{CollisionGeometry, LevelDefinition, LevelObject},
+    level::{BarrierState, CollisionGeometry, LevelDefinition, LevelObject},
 };
-
-const FEATURES: [&str; 2] = ["invert_controls", "swap_abilities"];
-const PRESETS: [&str; 1] = ["intro_default"];
 
 #[derive(Resource, Clone, Debug)]
 pub struct LevelLifecycleConfig {
     pub definition_path: String,
     pub asset_path: String,
-    pub feature_ids: Vec<String>,
-    pub preset_ids: Vec<String>,
+    pub feature_registry: FeatureRegistry,
 }
 
 impl Default for LevelLifecycleConfig {
@@ -28,8 +30,7 @@ impl Default for LevelLifecycleConfig {
         Self {
             definition_path: DEFAULT_LEVEL_DEFINITION_PATH.into(),
             asset_path: DEFAULT_LEVEL_ASSET_PATH.into(),
-            feature_ids: FEATURES.iter().map(|id| (*id).into()).collect(),
-            preset_ids: PRESETS.iter().map(|id| (*id).into()).collect(),
+            feature_registry: FeatureRegistry::default(),
         }
     }
 }
@@ -66,6 +67,7 @@ impl Plugin for LevelLifecyclePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<LevelLifecycleConfig>()
             .init_resource::<LevelLifecycle>()
+            .init_resource::<CheckpointRuntime>()
             .init_resource::<CollisionGeometry>()
             .add_systems(OnEnter(GameState::Loading), begin_level_load)
             .add_systems(
@@ -81,9 +83,11 @@ fn begin_level_load(
     asset_server: Res<AssetServer>,
     config: Res<LevelLifecycleConfig>,
     mut lifecycle: ResMut<LevelLifecycle>,
+    mut checkpoints: ResMut<CheckpointRuntime>,
     mut geometry: ResMut<CollisionGeometry>,
     mut next_state: ResMut<NextState<GameState>>,
 ) {
+    despawn_level_entities(&mut commands);
     lifecycle.error = None;
     *geometry = CollisionGeometry::default();
     let definition = match load_validated_level(&config) {
@@ -95,6 +99,7 @@ fn begin_level_load(
     };
 
     let handle = asset_server.load(config.asset_path.clone());
+    checkpoints.reset(&definition);
     commands.spawn((
         LevelOwned,
         Name::new("Active Tiled level"),
@@ -107,14 +112,16 @@ fn begin_level_load(
 }
 
 fn load_validated_level(config: &LevelLifecycleConfig) -> Result<LevelDefinition, String> {
-    let features: Vec<_> = config.feature_ids.iter().map(String::as_str).collect();
-    let presets: Vec<_> = config.preset_ids.iter().map(String::as_str).collect();
+    let features: Vec<_> = config.feature_registry.feature_ids().collect();
+    let presets: Vec<_> = config.feature_registry.preset_ids().collect();
     LevelDefinition::load_validated(&config.definition_path, &features, &presets)
 }
 
 fn finish_level_load(
     mut commands: Commands,
     asset_server: Res<AssetServer>,
+    config: Res<LevelLifecycleConfig>,
+    tuning: Res<GameTuning>,
     mut lifecycle: ResMut<LevelLifecycle>,
     mut geometry: ResMut<CollisionGeometry>,
     mut next_state: ResMut<NextState<GameState>>,
@@ -137,7 +144,7 @@ fn finish_level_load(
                 .as_ref()
                 .expect("loading has a definition");
             *geometry = definition.collision_geometry();
-            spawn_level_objects(&mut commands, definition);
+            spawn_level_objects(&mut commands, definition, &config, &tuning);
             lifecycle.status = LevelLoadStatus::Ready;
             GameState::Loading.request_transition(GameState::Playing, &mut next_state);
         }
@@ -154,14 +161,87 @@ fn fail_load(lifecycle: &mut LevelLifecycle, next_state: &mut NextState<GameStat
     next_state.set(GameState::Lobby);
 }
 
-fn spawn_level_objects(commands: &mut Commands, definition: &LevelDefinition) {
+fn spawn_level_objects(
+    commands: &mut Commands,
+    definition: &LevelDefinition,
+    config: &LevelLifecycleConfig,
+    tuning: &GameTuning,
+) {
+    let ability_preset = config
+        .feature_registry
+        .ability_preset(&definition.initial_preset)
+        .expect("level validation ensures its ability preset is registered");
     for object in &definition.objects {
         match object {
             LevelObject::Spawn {
                 id,
                 character,
                 position,
-            } => spawn_player(commands, *id, *character, *position),
+            } => spawn_player(
+                commands,
+                *id,
+                *character,
+                *position,
+                ability_preset.slots_for(*character),
+                AbilityResources::full(tuning),
+            ),
+            LevelObject::Barrier { id, color, bounds } => {
+                let (name, render_color) = match color {
+                    AbilityKind::RedFireball => ("Red barrier", Color::srgb(0.82, 0.16, 0.14)),
+                    AbilityKind::BlueFireball => ("Blue barrier", Color::srgb(0.18, 0.35, 0.86)),
+                };
+                let center = (bounds.min + bounds.max) / 2.0;
+                commands.spawn((
+                    LevelOwned,
+                    Name::new(format!("{name} {}", id.object())),
+                    AuthoredLevelObject(object.clone()),
+                    BarrierState {
+                        id: *id,
+                        color: *color,
+                    },
+                    Sprite::from_color(render_color, bounds.max - bounds.min),
+                    Transform::from_translation(center.extend(1.0)),
+                ));
+            }
+            LevelObject::Trap {
+                id,
+                feature_id,
+                bounds,
+            } => {
+                let center = (bounds.min + bounds.max) / 2.0;
+                commands.spawn((
+                    LevelOwned,
+                    Name::new(format!("Feature trap {}", id.object())),
+                    AuthoredLevelObject(object.clone()),
+                    OneShotTrap {
+                        id: *id,
+                        feature_id: feature_id.clone(),
+                        bounds: *bounds,
+                        consumed: false,
+                    },
+                    Sprite::from_color(
+                        Color::srgba(0.9, 0.22, 0.78, 0.55),
+                        bounds.max - bounds.min,
+                    ),
+                    Transform::from_translation(center.extend(1.0)),
+                ));
+            }
+            LevelObject::Checkpoint {
+                id,
+                feature_id,
+                bounds,
+            } => {
+                commands.spawn((
+                    LevelOwned,
+                    Name::new(format!("Checkpoint {}", id.object())),
+                    AuthoredLevelObject(object.clone()),
+                    AuthoredCheckpoint {
+                        id: *id,
+                        feature_id: feature_id.clone(),
+                        bounds: *bounds,
+                    },
+                ));
+            }
             _ => {
                 let id = object_id(object);
                 commands.spawn((
@@ -179,6 +259,8 @@ fn spawn_player(
     spawn_id: StableObjectId,
     character: CharacterKind,
     position: Vec2,
+    abilities: AbilitySlots,
+    resources: AbilityResources,
 ) {
     let (player, name, color, size) = match character {
         CharacterKind::Witch => (
@@ -198,7 +280,13 @@ fn spawn_player(
         LevelOwned,
         Name::new(name),
         PlayerIdentity::for_player(player),
+        abilities,
+        resources,
         PlayerFacing::default(),
+        PlayerMovementSegment {
+            start: position,
+            end: position,
+        },
         PlayerSpawnId(spawn_id),
         PlayerBody {
             half_extents: Vec2::splat(16.0),
@@ -248,33 +336,188 @@ fn unload_level(
 
 #[cfg(test)]
 mod tests {
-    use bevy::prelude::*;
+    use std::time::Duration;
+
+    use bevy::{
+        app::AppExit,
+        input::gamepad::{GamepadButtonStateChangedEvent, GamepadConnectionEvent},
+        prelude::*,
+        state::app::StatesPlugin,
+        time::{Real, Virtual},
+    };
 
     use super::{
-        AuthoredLevelObject, LevelLifecycle, LevelLifecycleConfig, LevelLoadStatus, LevelOwned,
-        PlayerFacing, PlayerIdentity, PlayerSpawnId, despawn_level_entities, fail_load,
-        load_validated_level, spawn_level_objects,
+        AuthoredCheckpoint, AuthoredLevelObject, LevelLifecycle, LevelLifecycleConfig,
+        LevelLoadStatus, LevelOwned, PlayerFacing, PlayerIdentity, PlayerSpawnId,
+        despawn_level_entities, fail_load, load_validated_level, spawn_level_objects, unload_level,
     };
     use crate::{
-        model::{CharacterKind, PlayerId},
-        player::PlayerBody,
-        state::GameState,
-        world::level::LevelDefinition,
+        abilities::{AbilityPlugin, AbilityResources, Projectile},
+        checkpoint::{
+            CheckpointActivationState, CheckpointId, CheckpointPlugin, CheckpointRuntime,
+        },
+        debug::DebugPlugin,
+        features::{FeaturePlugin, OneShotTrap},
+        goal::GoalPlugin,
+        input::{
+            ActionEdge, InputGate, InputMappings, LobbyAssignments, LobbyMode, LobbyPlugin,
+            MovementTransform, SemanticAction, SemanticActionBuffer,
+        },
+        model::{
+            AbilityKind, AbilitySlot, AbilitySlots, CharacterKind, GameTuning, LevelId, PlayerId,
+            StableObjectId,
+        },
+        player::{PlayerBody, PlayerMovementSegment},
+        slow_motion::SlowMotionPlugin,
+        state::{GameFlowPlugin, GameState},
+        ui::HudPlugin,
+        world::level::{
+            BarrierState, CollisionGeometry, LevelDefinition, LevelObject, PresetId, WorldRect,
+        },
     };
+
+    #[derive(Resource)]
+    struct FixtureDefinition(LevelDefinition);
+
+    fn spawn_disposable_fixture(
+        mut commands: Commands,
+        definition: Res<FixtureDefinition>,
+        config: Res<LevelLifecycleConfig>,
+        tuning: Res<GameTuning>,
+        mut checkpoints: ResMut<CheckpointRuntime>,
+        mut geometry: ResMut<CollisionGeometry>,
+    ) {
+        despawn_level_entities(&mut commands);
+        checkpoints.reset(&definition.0);
+        *geometry = definition.0.collision_geometry();
+        spawn_level_objects(&mut commands, &definition.0, &config, &tuning);
+    }
+
+    fn fixture_player_entity(app: &mut App, player: PlayerId) -> Entity {
+        let world = app.world_mut();
+        let mut players = world.query_filtered::<(Entity, &PlayerIdentity), With<LevelOwned>>();
+        players
+            .iter(world)
+            .find_map(|(entity, identity)| (identity.player_id() == player).then_some(entity))
+            .expect("fixture should spawn both players")
+    }
+
+    fn set_fixture_player_position(app: &mut App, player: PlayerId, position: Vec2) {
+        let entity = fixture_player_entity(app, player);
+        app.world_mut()
+            .get_mut::<Transform>(entity)
+            .expect("fixture player should have a transform")
+            .translation = position.extend(2.0);
+    }
+
+    fn set_frame_delta(app: &mut App, delta: Duration) {
+        app.world_mut()
+            .resource_mut::<Time<Virtual>>()
+            .advance_by(delta);
+        app.update();
+    }
+
+    fn fixture_hud_text(app: &mut App) -> Vec<String> {
+        let world = app.world_mut();
+        let mut texts = world.query::<&Text>();
+        texts.iter(world).map(|text| text.0.clone()).collect()
+    }
+
+    fn reset_from_debug_key(app: &mut App) {
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::KeyR);
+        app.update();
+        app.update();
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .reset(KeyCode::KeyR);
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Playing);
+        for _ in 0..3 {
+            if *app.world().resource::<State<GameState>>().get() == GameState::Playing {
+                break;
+            }
+            app.update();
+        }
+        assert_eq!(
+            *app.world().resource::<State<GameState>>().get(),
+            GameState::Playing
+        );
+    }
+
+    fn m2_fixture_test_app(config: LevelLifecycleConfig) -> (App, LevelDefinition) {
+        let definition = load_validated_level(&config).expect("M2 fixture should validate");
+        let mut app = App::new();
+        app.add_plugins(StatesPlugin)
+            .add_plugins(GameFlowPlugin)
+            .insert_resource(GameTuning::default())
+            .insert_resource(config)
+            .insert_resource(FixtureDefinition(definition.clone()))
+            .insert_resource(Time::<Real>::default())
+            .insert_resource(Time::<Virtual>::default())
+            .insert_resource(CollisionGeometry::default())
+            .init_resource::<CheckpointRuntime>()
+            .init_resource::<LevelLifecycle>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .add_message::<AppExit>()
+            .add_message::<GamepadButtonStateChangedEvent>()
+            .add_message::<GamepadConnectionEvent>()
+            .add_plugins(LobbyPlugin)
+            .add_plugins(AbilityPlugin)
+            .add_plugins(FeaturePlugin)
+            .add_plugins(CheckpointPlugin)
+            .add_plugins(SlowMotionPlugin)
+            .add_plugins(GoalPlugin)
+            .add_plugins(HudPlugin)
+            .add_plugins(DebugPlugin)
+            .add_systems(OnEnter(GameState::Loading), spawn_disposable_fixture)
+            .add_systems(OnEnter(GameState::Complete), unload_level);
+        app.update();
+        app.world_mut()
+            .resource_mut::<LobbyAssignments>()
+            .select_mode(LobbyMode::TwoKeyboards);
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Loading);
+        app.update();
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Playing);
+        for _ in 0..3 {
+            if *app.world().resource::<State<GameState>>().get() == GameState::Playing {
+                break;
+            }
+            app.update();
+        }
+        assert_eq!(
+            *app.world().resource::<State<GameState>>().get(),
+            GameState::Playing
+        );
+        (app, definition)
+    }
 
     #[derive(Resource)]
     struct TestCycle {
         step: u8,
         definition: LevelDefinition,
+        config: LevelLifecycleConfig,
+        tuning: GameTuning,
     }
 
     fn run_test_cycle(mut commands: Commands, mut cycle: ResMut<TestCycle>) {
         match cycle.step {
-            0 | 2 => {
-                spawn_level_objects(&mut commands, &cycle.definition);
+            0 | 2 | 4 => {
+                spawn_level_objects(
+                    &mut commands,
+                    &cycle.definition,
+                    &cycle.config,
+                    &cycle.tuning,
+                );
                 cycle.step += 1;
             }
-            1 => {
+            1 | 3 => {
                 despawn_level_entities(&mut commands);
                 cycle.step += 1;
             }
@@ -289,22 +532,166 @@ mod tests {
 
         assert_eq!(config.asset_path, "fixtures/level-scroll.tmx");
         assert_eq!(definition.size_tiles, UVec2::new(32, 40));
+        assert!(
+            config
+                .feature_registry
+                .ability_preset(&PresetId::new("alternate_colors"))
+                .is_some()
+        );
+        assert_eq!(
+            definition
+                .objects
+                .iter()
+                .filter(|object| matches!(object, LevelObject::Trap { .. }))
+                .count(),
+            1
+        );
     }
 
     #[test]
-    fn repeated_load_unload_has_no_duplicate_level_entities() {
-        let definition = LevelDefinition::load_validated(
+    fn default_example_trap_spawns_and_activates_once() {
+        let (mut app, definition) = m2_fixture_test_app(LevelLifecycleConfig::default());
+        let (trap_id, trap_feature, trap_bounds) = definition
+            .objects
+            .iter()
+            .find_map(|object| match object {
+                LevelObject::Trap {
+                    id,
+                    feature_id,
+                    bounds,
+                } => Some((*id, feature_id.as_str(), *bounds)),
+                _ => None,
+            })
+            .expect("default example should have a trap");
+        assert_eq!(trap_feature, "invert_controls");
+        let tile_size = 32.0;
+        for coordinate in [
+            trap_bounds.min.x,
+            trap_bounds.min.y,
+            trap_bounds.max.x,
+            trap_bounds.max.y,
+        ] {
+            assert_eq!(coordinate.rem_euclid(tile_size), 0.0);
+        }
+        let overlaps = |first: WorldRect, second: WorldRect| {
+            first.min.x < second.max.x
+                && first.max.x > second.min.x
+                && first.min.y < second.max.y
+                && first.max.y > second.min.y
+        };
+        for object in &definition.objects {
+            let bounds = match object {
+                LevelObject::Solid { bounds, .. }
+                | LevelObject::Traversal { bounds, .. }
+                | LevelObject::Barrier { bounds, .. }
+                | LevelObject::Checkpoint { bounds, .. }
+                | LevelObject::Goal { bounds, .. } => Some(*bounds),
+                LevelObject::Trap { id, bounds, .. } if *id != trap_id => Some(*bounds),
+                _ => None,
+            };
+            assert!(bounds.is_none_or(|bounds| !overlaps(trap_bounds, bounds)));
+        }
+        let trigger_with_player = WorldRect {
+            min: trap_bounds.min - Vec2::splat(16.0),
+            max: trap_bounds.max + Vec2::splat(16.0),
+        };
+        for object in &definition.objects {
+            if let LevelObject::Spawn {
+                character,
+                position,
+                ..
+            } = object
+            {
+                assert!(
+                    position.x < trigger_with_player.min.x
+                        || position.x > trigger_with_player.max.x
+                        || position.y < trigger_with_player.min.y
+                        || position.y > trigger_with_player.max.y
+                );
+                let center = (trap_bounds.min + trap_bounds.max) / 2.0;
+                let path = WorldRect {
+                    min: Vec2::new(position.x - 16.0, position.y.min(center.y) - 16.0),
+                    max: Vec2::new(position.x + 16.0, position.y.max(center.y) + 16.0),
+                };
+                for object in &definition.objects {
+                    match object {
+                        LevelObject::Solid { bounds, .. } => {
+                            assert!(!overlaps(path, *bounds));
+                        }
+                        LevelObject::Traversal {
+                            character: allowed,
+                            bounds,
+                            ..
+                        } if allowed != character => assert!(!overlaps(path, *bounds)),
+                        _ => {}
+                    }
+                }
+            }
+        }
+        let mut traps = app.world_mut().query::<&OneShotTrap>();
+        assert_eq!(traps.iter(app.world()).count(), 1);
+
+        let witch = fixture_player_entity(&mut app, PlayerId::One);
+        let mut segment = app
+            .world_mut()
+            .get_mut::<PlayerMovementSegment>(witch)
+            .expect("Witch should have a movement segment");
+        let center_x = (trap_bounds.min.x + trap_bounds.max.x) / 2.0;
+        segment.start = Vec2::new(center_x, trap_bounds.min.y - 32.0);
+        segment.end = Vec2::new(center_x, trap_bounds.max.y + 32.0);
+        set_frame_delta(&mut app, Duration::ZERO);
+
+        assert_eq!(
+            app.world()
+                .resource::<InputMappings>()
+                .movement(PlayerId::One),
+            MovementTransform::Rotate180
+        );
+        let mut traps = app.world_mut().query::<&OneShotTrap>();
+        assert!(
+            traps
+                .iter(app.world())
+                .any(|trap| trap.id == trap_id && trap.consumed)
+        );
+
+        app.world_mut()
+            .resource_mut::<InputMappings>()
+            .set_movement(PlayerId::One, MovementTransform::Identity);
+        set_frame_delta(&mut app, Duration::ZERO);
+        assert_eq!(
+            app.world()
+                .resource::<InputMappings>()
+                .movement(PlayerId::One),
+            MovementTransform::Identity,
+            "a consumed default trap must not reapply its feature"
+        );
+    }
+
+    #[test]
+    fn repeated_level_resets_restore_defaults_without_duplicate_entities() {
+        let mut definition = LevelDefinition::load_validated(
             "assets/fixtures/level-schema.tmx",
             &["invert_controls", "swap_abilities"],
             &["intro_default"],
         )
         .expect("fixture should validate");
+        definition.objects.push(LevelObject::Barrier {
+            id: StableObjectId::new(definition.id, 100),
+            color: AbilityKind::BlueFireball,
+            bounds: WorldRect {
+                min: Vec2::new(0.0, 0.0),
+                max: Vec2::new(32.0, 32.0),
+            },
+        });
         let expected = definition.objects.len();
         let authored_objects = expected - 2;
+        let config = LevelLifecycleConfig::default();
         let mut app = App::new();
         app.insert_resource(TestCycle {
             step: 0,
             definition,
+            config,
+            tuning: GameTuning::default(),
         })
         .add_systems(Update, run_test_cycle);
         app.update();
@@ -321,6 +708,67 @@ mod tests {
                 .iter(app.world())
                 .count(),
             authored_objects
+        );
+        let barriers: Vec<_> = app
+            .world_mut()
+            .query::<(&BarrierState, &Sprite)>()
+            .iter(app.world())
+            .map(|(barrier, sprite)| (*barrier, sprite.color))
+            .collect();
+        assert_eq!(barriers.len(), 2);
+        assert!(barriers.contains(&(
+            BarrierState {
+                id: StableObjectId::new(LevelId::new(7), 9),
+                color: AbilityKind::RedFireball,
+            },
+            Color::srgb(0.82, 0.16, 0.14),
+        )));
+        assert!(barriers.contains(&(
+            BarrierState {
+                id: StableObjectId::new(LevelId::new(7), 100),
+                color: AbilityKind::BlueFireball,
+            },
+            Color::srgb(0.18, 0.35, 0.86),
+        )));
+        let traps: Vec<_> = app
+            .world_mut()
+            .query::<(&OneShotTrap, &Sprite)>()
+            .iter(app.world())
+            .map(|(trap, sprite)| {
+                (
+                    trap.id,
+                    trap.feature_id.as_str().to_owned(),
+                    trap.bounds.max - trap.bounds.min,
+                    trap.consumed,
+                    sprite.custom_size,
+                    sprite.color,
+                )
+            })
+            .collect();
+        assert_eq!(
+            traps,
+            [(
+                StableObjectId::new(LevelId::new(7), 5),
+                "invert_controls".to_owned(),
+                Vec2::new(64.0, 32.0),
+                false,
+                Some(Vec2::new(64.0, 32.0)),
+                Color::srgba(0.9, 0.22, 0.78, 0.55),
+            )]
+        );
+        let mut checkpoint_ids: Vec<_> = app
+            .world_mut()
+            .query::<&AuthoredCheckpoint>()
+            .iter(app.world())
+            .map(|checkpoint| checkpoint.id)
+            .collect();
+        checkpoint_ids.sort();
+        assert_eq!(
+            checkpoint_ids,
+            [
+                StableObjectId::new(LevelId::new(7), 6),
+                StableObjectId::new(LevelId::new(7), 12),
+            ]
         );
         let players: Vec<_> = app
             .world_mut()
@@ -370,22 +818,144 @@ mod tests {
             Some(Vec2::new(28.0, 22.0)),
             Color::srgb(0.35, 0.75, 0.42),
         )));
-        app.update();
-        assert_eq!(
-            app.world_mut()
-                .query_filtered::<Entity, With<LevelOwned>>()
-                .iter(app.world())
-                .count(),
-            0
+        let abilities: Vec<_> = app
+            .world_mut()
+            .query::<(&PlayerIdentity, &AbilitySlots)>()
+            .iter(app.world())
+            .map(|(identity, slots)| {
+                (
+                    identity.character(),
+                    slots.get(AbilitySlot::One),
+                    slots.get(AbilitySlot::Two),
+                )
+            })
+            .collect();
+        assert!(abilities.contains(&(CharacterKind::Witch, Some(AbilityKind::RedFireball), None,)));
+        assert!(
+            abilities.contains(&(CharacterKind::Druid, Some(AbilityKind::BlueFireball), None,))
         );
-        app.update();
-        assert_eq!(
-            app.world_mut()
-                .query_filtered::<Entity, With<LevelOwned>>()
+        let resource_pools: Vec<_> = app
+            .world_mut()
+            .query::<(&PlayerIdentity, &AbilityResources)>()
+            .iter(app.world())
+            .map(|(identity, resources)| (identity.player_id(), resources.mana_percent))
+            .collect();
+        assert_eq!(resource_pools.len(), 2);
+        assert!(resource_pools.contains(&(PlayerId::One, 100.0)));
+        assert!(resource_pools.contains(&(PlayerId::Two, 100.0)));
+        for _ in 0..2 {
+            {
+                let world = app.world_mut();
+                let mut players =
+                    world.query::<(&PlayerIdentity, &mut Transform, &mut AbilityResources)>();
+                for (identity, mut transform, mut resources) in players.iter_mut(world) {
+                    if identity.player_id() == PlayerId::One {
+                        transform.translation = Vec3::splat(900.0);
+                        resources.mana_percent = 5.0;
+                        resources.cooldown_remaining_seconds = 2.0;
+                    }
+                }
+                let mut traps = world.query::<&mut OneShotTrap>();
+                for mut trap in traps.iter_mut(world) {
+                    trap.consumed = true;
+                }
+                let mut barriers = world.query::<(Entity, &BarrierState)>();
+                let barrier = barriers
+                    .iter(world)
+                    .find(|(_, state)| state.id.object() == 100)
+                    .map(|(entity, state)| {
+                        assert_eq!(state.color, AbilityKind::BlueFireball);
+                        entity
+                    });
+                if let Some(barrier) = barrier {
+                    world.despawn(barrier);
+                }
+            }
+
+            app.update();
+            assert_eq!(
+                app.world_mut()
+                    .query_filtered::<Entity, With<LevelOwned>>()
+                    .iter(app.world())
+                    .count(),
+                0
+            );
+            app.update();
+            assert_eq!(
+                app.world_mut()
+                    .query_filtered::<Entity, With<LevelOwned>>()
+                    .iter(app.world())
+                    .count(),
+                expected
+            );
+            let witch = app
+                .world_mut()
+                .query::<(&PlayerIdentity, &Transform, &AbilityResources)>()
                 .iter(app.world())
-                .count(),
-            expected
-        );
+                .find(|(identity, _, _)| identity.player_id() == PlayerId::One)
+                .map(|(_, transform, resources)| (transform.translation, *resources))
+                .expect("reset must restore the Witch");
+            assert_eq!(witch.0.truncate(), Vec2::new(-464.0, 272.0));
+            assert_eq!(witch.1, AbilityResources::full(&GameTuning::default()));
+            assert_eq!(
+                app.world_mut()
+                    .query::<&BarrierState>()
+                    .iter(app.world())
+                    .count(),
+                2
+            );
+            assert!(
+                app.world_mut()
+                    .query::<&OneShotTrap>()
+                    .iter(app.world())
+                    .all(|trap| !trap.consumed)
+            );
+        }
+    }
+
+    #[test]
+    fn alternate_preset_assigns_character_slots_without_changing_identity() {
+        let config = LevelLifecycleConfig::default();
+        let mut definition = LevelDefinition::load("assets/fixtures/level-schema.tmx")
+            .expect("test fixture should parse");
+        definition.initial_preset = PresetId::new("alternate_colors");
+        let feature_ids: Vec<_> = config.feature_registry.feature_ids().collect();
+        let preset_ids: Vec<_> = config.feature_registry.preset_ids().collect();
+        definition
+            .validate(&feature_ids, &preset_ids)
+            .expect("alternate preset should be registered");
+        let mut app = App::new();
+        app.insert_resource(TestCycle {
+            step: 0,
+            definition,
+            config,
+            tuning: GameTuning::default(),
+        })
+        .add_systems(Update, run_test_cycle);
+        app.update();
+
+        let players: Vec<_> = app
+            .world_mut()
+            .query::<(&PlayerIdentity, &AbilitySlots)>()
+            .iter(app.world())
+            .map(|(identity, slots)| {
+                (
+                    identity.player_id(),
+                    identity.character(),
+                    slots.get(AbilitySlot::One),
+                )
+            })
+            .collect();
+        assert!(players.contains(&(
+            PlayerId::One,
+            CharacterKind::Witch,
+            Some(AbilityKind::BlueFireball),
+        )));
+        assert!(players.contains(&(
+            PlayerId::Two,
+            CharacterKind::Druid,
+            Some(AbilityKind::RedFireball),
+        )));
     }
 
     #[test]
@@ -403,5 +973,264 @@ mod tests {
         assert_eq!(lifecycle.status, LevelLoadStatus::Failed);
         assert_eq!(lifecycle.error.as_deref(), Some(error.as_str()));
         assert!(matches!(next_state, NextState::Pending(GameState::Lobby)));
+    }
+
+    #[test]
+    fn default_registry_rejects_unknown_initial_preset_ids() {
+        let config = LevelLifecycleConfig::default();
+        let mut definition = LevelDefinition::load("assets/fixtures/level-schema.tmx")
+            .expect("test fixture should parse");
+        definition.initial_preset = PresetId::new("not_registered");
+        let feature_ids: Vec<_> = config.feature_registry.feature_ids().collect();
+        let preset_ids: Vec<_> = config.feature_registry.preset_ids().collect();
+
+        let error = definition
+            .validate(&feature_ids, &preset_ids)
+            .expect_err("unknown starting presets must be rejected");
+
+        assert!(error.contains("unknown initial_preset_id 'not_registered'"));
+    }
+
+    #[test]
+    fn disposable_schema_fixture_runs_the_m2_feature_loop_and_repeated_reset() {
+        let config = LevelLifecycleConfig {
+            definition_path: "assets/fixtures/level-schema.tmx".into(),
+            asset_path: "fixtures/level-schema.tmx".into(),
+            ..default()
+        };
+        let (mut app, definition) = m2_fixture_test_app(config);
+        let (trap_id, trap_bounds) = definition
+            .objects
+            .iter()
+            .find_map(|object| match object {
+                LevelObject::Trap { id, bounds, .. } => Some((*id, *bounds)),
+                _ => None,
+            })
+            .expect("schema fixture should have a trap");
+        let (checkpoint_id, checkpoint_bounds) = definition
+            .objects
+            .iter()
+            .find_map(|object| match object {
+                LevelObject::Checkpoint { id, bounds, .. } if id.object() == 6 => {
+                    Some((*id, *bounds))
+                }
+                _ => None,
+            })
+            .expect("schema fixture should have checkpoint 6");
+        let barrier = definition
+            .objects
+            .iter()
+            .find_map(|object| match object {
+                LevelObject::Barrier { id, color, bounds } => Some((*id, *color, *bounds)),
+                _ => None,
+            })
+            .expect("schema fixture should have a barrier");
+        let goal_bounds = definition
+            .objects
+            .iter()
+            .find_map(|object| match object {
+                LevelObject::Goal { bounds, .. } => Some(*bounds),
+                _ => None,
+            })
+            .expect("schema fixture should have a goal");
+
+        let witch = fixture_player_entity(&mut app, PlayerId::One);
+        let mut witch_segment = app
+            .world_mut()
+            .get_mut::<PlayerMovementSegment>(witch)
+            .expect("Witch should have a movement segment");
+        witch_segment.start = trap_bounds.min - Vec2::X * 32.0;
+        witch_segment.end = trap_bounds.max + Vec2::X * 32.0;
+        set_fixture_player_position(
+            &mut app,
+            PlayerId::Two,
+            (checkpoint_bounds.min + checkpoint_bounds.max) / 2.0,
+        );
+        {
+            let mut actions = app.world_mut().resource_mut::<SemanticActionBuffer>();
+            actions.push_for_test(ActionEdge {
+                player: PlayerId::One,
+                action: SemanticAction::Cast,
+            });
+            actions.push_for_test(ActionEdge {
+                player: PlayerId::Two,
+                action: SemanticAction::Interact,
+            });
+        }
+        set_frame_delta(&mut app, Duration::ZERO);
+
+        assert_eq!(
+            app.world()
+                .resource::<InputMappings>()
+                .movement(PlayerId::One),
+            MovementTransform::Rotate180
+        );
+        assert_eq!(
+            app.world()
+                .resource::<InputMappings>()
+                .movement(PlayerId::Two),
+            MovementTransform::Rotate180
+        );
+        assert_eq!(
+            app.world()
+                .get::<AbilitySlots>(witch)
+                .unwrap()
+                .get(AbilitySlot::One),
+            Some(AbilityKind::BlueFireball)
+        );
+        let druid = fixture_player_entity(&mut app, PlayerId::Two);
+        assert_eq!(
+            app.world()
+                .get::<AbilitySlots>(druid)
+                .unwrap()
+                .get(AbilitySlot::One),
+            Some(AbilityKind::RedFireball)
+        );
+        assert!(app.world().resource::<InputGate>().is_blocked());
+        assert!(
+            app.world_mut()
+                .resource_mut::<SemanticActionBuffer>()
+                .take_pending()
+                .is_empty()
+        );
+        assert_eq!(
+            app.world().resource::<CheckpointRuntime>().current(),
+            CheckpointId::Authored(checkpoint_id)
+        );
+        assert_eq!(
+            app.world()
+                .resource::<CheckpointRuntime>()
+                .activation_state(checkpoint_id),
+            Some(CheckpointActivationState::Activated)
+        );
+        let mut traps = app.world_mut().query::<&OneShotTrap>();
+        assert!(
+            traps
+                .iter(app.world())
+                .any(|trap| trap.id == trap_id && trap.consumed)
+        );
+        let hud = fixture_hud_text(&mut app);
+        assert!(hud.contains(&"Ability: BLUE FIREBALL".to_owned()));
+        assert!(hud.contains(&"Ability: RED FIREBALL".to_owned()));
+        assert!(hud.contains(&"Mana: 100%".to_owned()));
+        assert!(
+            hud.contains(&"Move WASD: W->\u{2193} A->\u{2192} S->\u{2191} D->\u{2190}".to_owned())
+        );
+        assert_eq!(
+            app.world().resource::<Time<Virtual>>().relative_speed(),
+            0.35
+        );
+        assert_eq!(
+            app.world_mut()
+                .query::<&Projectile>()
+                .iter(app.world())
+                .count(),
+            0,
+            "cast pressed in the feature frame must be discarded"
+        );
+
+        set_frame_delta(&mut app, Duration::ZERO);
+        assert!(!app.world().resource::<InputGate>().is_blocked());
+        let (barrier_id, barrier_color, barrier_bounds) = barrier;
+        assert_eq!(barrier_color, AbilityKind::RedFireball);
+        let launch_position = Vec2::new(
+            barrier_bounds.min.x - 32.0,
+            (barrier_bounds.min.y + barrier_bounds.max.y) / 2.0,
+        );
+        set_fixture_player_position(&mut app, PlayerId::One, launch_position);
+        app.world_mut().get_mut::<PlayerFacing>(witch).unwrap().0 = Vec2::X;
+        app.world_mut()
+            .resource_mut::<SemanticActionBuffer>()
+            .push_for_test(ActionEdge {
+                player: PlayerId::One,
+                action: SemanticAction::Cast,
+            });
+        set_frame_delta(&mut app, Duration::ZERO);
+        set_frame_delta(&mut app, Duration::from_millis(500));
+        let mut projectiles = app.world_mut().query::<&Projectile>();
+        assert!(
+            projectiles
+                .iter(app.world())
+                .any(|projectile| projectile.owner == PlayerId::One && projectile.has_reflected)
+        );
+
+        set_fixture_player_position(&mut app, PlayerId::Two, launch_position);
+        app.world_mut().get_mut::<PlayerFacing>(druid).unwrap().0 = Vec2::X;
+        app.world_mut()
+            .resource_mut::<SemanticActionBuffer>()
+            .push_for_test(ActionEdge {
+                player: PlayerId::Two,
+                action: SemanticAction::Cast,
+            });
+        set_frame_delta(&mut app, Duration::ZERO);
+        assert_eq!(
+            app.world()
+                .get::<AbilityResources>(druid)
+                .unwrap()
+                .mana_percent,
+            90.0
+        );
+        assert!(fixture_hud_text(&mut app).contains(&"Mana: 90%".to_owned()));
+        set_frame_delta(&mut app, Duration::from_millis(500));
+        let mut barriers = app.world_mut().query::<&BarrierState>();
+        assert!(
+            !barriers
+                .iter(app.world())
+                .any(|barrier| barrier.id == barrier_id)
+        );
+        assert!(
+            app.world()
+                .resource::<CollisionGeometry>()
+                .barriers
+                .is_empty()
+        );
+
+        let goal_center = (goal_bounds.min + goal_bounds.max) / 2.0;
+        set_fixture_player_position(&mut app, PlayerId::One, goal_center);
+        set_fixture_player_position(&mut app, PlayerId::Two, goal_center);
+        set_frame_delta(&mut app, Duration::ZERO);
+        for _ in 0..2 {
+            if *app.world().resource::<State<GameState>>().get() == GameState::Complete {
+                break;
+            }
+            app.update();
+        }
+        assert_eq!(
+            *app.world().resource::<State<GameState>>().get(),
+            GameState::Complete
+        );
+
+        for _ in 0..2 {
+            reset_from_debug_key(&mut app);
+            assert_eq!(
+                app.world().resource::<Time<Virtual>>().relative_speed(),
+                1.0
+            );
+            assert_eq!(
+                app.world()
+                    .resource::<InputMappings>()
+                    .movement(PlayerId::One),
+                MovementTransform::Identity
+            );
+            assert_eq!(
+                app.world().resource::<CheckpointRuntime>().current(),
+                CheckpointId::Start
+            );
+            assert_eq!(
+                app.world()
+                    .resource::<CheckpointRuntime>()
+                    .activation_state(checkpoint_id),
+                Some(CheckpointActivationState::Available)
+            );
+            let mut level_entities = app.world_mut().query_filtered::<Entity, With<LevelOwned>>();
+            assert_eq!(
+                level_entities.iter(app.world()).count(),
+                definition.objects.len()
+            );
+            let mut projectiles = app.world_mut().query::<&Projectile>();
+            assert_eq!(projectiles.iter(app.world()).count(), 0);
+            let mut traps = app.world_mut().query::<&OneShotTrap>();
+            assert!(traps.iter(app.world()).all(|trap| !trap.consumed));
+        }
     }
 }

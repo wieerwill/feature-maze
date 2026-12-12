@@ -120,7 +120,26 @@ impl AbilitySlots {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct AbilityPreset {
+    witch: AbilitySlots,
+    druid: AbilitySlots,
+}
+
+impl AbilityPreset {
+    pub const fn new(witch: AbilitySlots, druid: AbilitySlots) -> Self {
+        Self { witch, druid }
+    }
+
+    pub const fn slots_for(self, character: CharacterKind) -> AbilitySlots {
+        match character {
+            CharacterKind::Witch => self.witch,
+            CharacterKind::Druid => self.druid,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct LevelId(u32);
 
 impl LevelId {
@@ -133,7 +152,7 @@ impl LevelId {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct StableObjectId {
     level: LevelId,
     object: u32,
@@ -161,6 +180,7 @@ pub struct GameTuning {
     pub camera_margin_tiles: f32,
     pub movement_speed_tiles_per_second: f32,
     pub projectile_speed_tiles_per_second: f32,
+    pub projectile_range_tiles: f32,
     pub projectile_lifetime_gameplay_seconds: f32,
     pub interaction_range_tiles: f32,
     pub slow_motion_scale: f32,
@@ -181,6 +201,7 @@ impl Default for GameTuning {
             camera_margin_tiles: 1.0,
             movement_speed_tiles_per_second: 4.0,
             projectile_speed_tiles_per_second: 8.0,
+            projectile_range_tiles: 12.0,
             projectile_lifetime_gameplay_seconds: 1.5,
             interaction_range_tiles: 1.0,
             slow_motion_scale: 0.35,
@@ -259,6 +280,7 @@ mod tests {
         assert_eq!(tuning.tile_size_world_units, 32.0);
         assert_eq!(tuning.movement_speed_tiles_per_second, 4.0);
         assert_eq!(tuning.projectile_speed_tiles_per_second, 8.0);
+        assert_eq!(tuning.projectile_range_tiles, 12.0);
         assert_eq!(tuning.projectile_lifetime_gameplay_seconds, 1.5);
         assert_eq!(tuning.slow_motion_scale, 0.35);
         assert_eq!(tuning.slow_motion_real_seconds, 0.6);

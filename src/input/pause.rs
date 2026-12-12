@@ -243,11 +243,11 @@ fn update_pause_overlay(
 
 fn pause_message(session: &PauseSession) -> &'static str {
     if session.missing_slots.iter().any(|missing| *missing) {
-        "Gamepad disconnected. Press South on a gamepad to join, or Escape to quit."
+        "Gamepad disconnected. Press South to rejoin, R to restart, or Escape to quit."
     } else if session.had_disconnect {
-        "Gamepad rejoined. Release controls, then press Space to resume or Escape to quit."
+        "Gamepad rejoined. Release controls, Space resumes, R restarts, Escape quits."
     } else {
-        "Paused. Release player controls, then press Space to resume or Escape to quit."
+        "Paused. Release player controls, Space resumes, R restarts, Escape quits."
     }
 }
 
@@ -327,7 +327,7 @@ mod tests {
         );
         assert_eq!(
             pause_message(&session),
-            "Gamepad disconnected. Press South on a gamepad to join, or Escape to quit."
+            "Gamepad disconnected. Press South to rejoin, R to restart, or Escape to quit."
         );
     }
 
@@ -347,7 +347,7 @@ mod tests {
     fn manual_pause_prompt_explains_resume_and_quit() {
         assert_eq!(
             pause_message(&PauseSession::default()),
-            "Paused. Release player controls, then press Space to resume or Escape to quit."
+            "Paused. Release player controls, Space resumes, R restarts, Escape quits."
         );
     }
 

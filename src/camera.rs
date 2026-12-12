@@ -23,7 +23,14 @@ impl Plugin for ViewportPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(Startup, spawn_game_camera)
             .add_systems(Update, fit_camera_viewport)
+            .add_systems(OnEnter(crate::state::GameState::Loading), reset_camera)
             .add_systems(Update, follow_camera.in_set(GameplaySet::CameraAndHud));
+    }
+}
+
+fn reset_camera(mut cameras: Query<&mut Transform, With<GameCamera>>) {
+    for mut transform in &mut cameras {
+        transform.translation = Vec3::ZERO;
     }
 }
 
@@ -244,7 +251,7 @@ mod tests {
     use super::{
         CameraConstraintError, GameCamera, ScalingMode, VIEW_HEIGHT, VIEW_WIDTH, WindowMode,
         camera_center_y, fit_camera_viewport, fixed_projection, follow_camera, initial_window_mode,
-        letterboxed_viewport, spawn_game_camera,
+        letterboxed_viewport, reset_camera, spawn_game_camera,
     };
     use crate::{
         model::{GameTuning, PlayerId, PlayerIdentity},
@@ -257,6 +264,23 @@ mod tests {
             min: Vec2::new(-100.0, min_y),
             max: Vec2::new(100.0, max_y),
         }
+    }
+
+    #[test]
+    fn loading_reset_returns_camera_to_origin() {
+        let mut app = App::new();
+        let camera = app
+            .world_mut()
+            .spawn((GameCamera, Transform::from_xyz(24.0, 480.0, 0.0)))
+            .id();
+        app.add_systems(Update, reset_camera);
+
+        app.update();
+
+        assert_eq!(
+            app.world().get::<Transform>(camera).unwrap().translation,
+            Vec3::ZERO
+        );
     }
 
     #[test]

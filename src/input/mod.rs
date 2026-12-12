@@ -8,7 +8,9 @@ use bevy::ecs::schedule::IntoScheduleConfigs;
 
 pub use actions::{ActionEdge, SemanticAction, SemanticActionBuffer};
 pub use lobby::{DeviceBinding, LobbyAssignments, LobbyMode};
-pub use mapping::{ActionBindingMapping, InputMappings, MappedMovementIntent, MovementTransform};
+pub use mapping::{
+    ActionBindingMapping, InputGate, InputMappings, MappedMovementIntent, MovementTransform,
+};
 pub use movement::RawMovementIntent;
 
 pub struct LobbyPlugin;

@@ -21,6 +21,7 @@ impl GameState {
                 | (Self::Loading, Self::Playing)
                 | (Self::Playing, Self::Paused)
                 | (Self::Playing, Self::Complete)
+                | (Self::Playing | Self::Paused | Self::Complete, Self::Loading)
                 | (Self::Paused, Self::Playing)
                 | (Self::Complete, Self::Lobby)
         )
@@ -141,6 +142,9 @@ mod tests {
         assert!(GameState::Playing.can_transition_to(GameState::Paused));
         assert!(GameState::Paused.can_transition_to(GameState::Playing));
         assert!(GameState::Playing.can_transition_to(GameState::Complete));
+        assert!(GameState::Playing.can_transition_to(GameState::Loading));
+        assert!(GameState::Paused.can_transition_to(GameState::Loading));
+        assert!(GameState::Complete.can_transition_to(GameState::Loading));
         assert!(GameState::Complete.can_transition_to(GameState::Lobby));
         assert!(!GameState::Lobby.can_transition_to(GameState::Playing));
         assert!(!GameState::Paused.can_transition_to(GameState::Complete));

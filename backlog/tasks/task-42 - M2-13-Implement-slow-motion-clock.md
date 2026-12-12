@@ -1,9 +1,11 @@
 ---
 id: TASK-42
 title: M2-13 - Implement slow-motion clock
-status: To Do
-assignee: []
+status: Done
+assignee:
+  - '@codex'
 created_date: '2026-12-11T22:11:05Z'
+updated_date: '2026-12-12T14:46:34Z'
 labels:
   - seed-M2-13
   - priority-P0
@@ -17,6 +19,10 @@ dependencies:
   - TASK-28
 documentation:
   - requirements.md
+  - README.md
+modified_files:
+  - src/slow_motion.rs
+  - src/main.rs
   - README.md
 priority: high
 type: task
@@ -50,8 +56,29 @@ Boundary: Implement only the steps above. Referenced requirements may be complet
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Movement continues slower.
-- [ ] #2 normal speed restored.
-- [ ] #3 pause never advances gameplay.
-- [ ] #4 repeated effects cannot stick.
+- [x] #1 Movement continues slower.
+- [x] #2 normal speed restored.
+- [x] #3 pause never advances gameplay.
+- [x] #4 repeated effects cannot stick.
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Inspect Bevy virtual-time controls and existing pause/feature schedules.
+2. Add a real-time slow-motion timer triggered by successful FeatureApplied notifications; refresh rather than compound overlapping effects.
+3. Set virtual-time speed to the configured scale during the active window and restore normal speed after expiry, preserving pause behavior.
+4. Add tests for variable deltas, expiry, overlap, and pause precedence; document the overlap policy and run required Nix checks.
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Added SlowMotionPlugin, triggered only by successful FeatureApplied messages, to set Time<Virtual> to the configured scale for the configured real-time window. The real-time clock runs while paused; pause remains authoritative because slow motion never unpauses virtual time. A new successful feature refreshes the 0.6-second window and never compounds scale. Existing movement, projectile, mana, and cooldown updates already consume virtual time. Added tests for variable delta, expiry, overlap, and pause precedence; documented the overlap and pause policy with a manual fixture check. Verification: cargo fmt --all, cargo check, cargo clippy --workspace --all-targets --all-features -- -D warnings, cargo test --workspace (112 passed), just context, and git diff --check.
+<!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Successful feature transactions now slow the shared virtual clock to 0.35x for 0.6 real seconds. Overlap refreshes the duration without compounding; pause stays stopped and the real-time window expires during pause. All 112 workspace tests pass, including clock expiry, variable-delta, overlap, and pause tests. README.md documents a manual fixture check.
+<!-- SECTION:FINAL_SUMMARY:END -->

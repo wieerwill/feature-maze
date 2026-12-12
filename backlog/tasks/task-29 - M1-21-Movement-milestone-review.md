@@ -1,11 +1,11 @@
 ---
 id: TASK-29
 title: M1-21 - Movement milestone review
-status: In Progress
+status: Done
 assignee:
   - '@codex'
 created_date: '2026-12-11T22:10:33Z'
-updated_date: '2026-12-12T11:57:57Z'
+updated_date: '2026-12-12T12:31:25Z'
 labels:
   - seed-M1-21
   - priority-P0
@@ -93,7 +93,7 @@ Boundary: Implement only the steps above. Referenced requirements may be complet
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 M1 gate passed on fixture.
+- [x] #1 M1 gate passed on fixture.
 - [x] #2 all movement invariants verified or explicit blocker.
 - [x] #3 no combat required.
 - [x] #4 The disposable gameplay fixture uses the licensed demo tileset, 32x40 map data, layered visuals and gameplay objects, southern spawns, northern routes, and enough height for vertical camera follow.
@@ -140,4 +140,12 @@ Map expansion (2026-12-12): Added a 32px nearest-neighbor derivative of the Kenn
 Default-level cleanup (2026-12-12): Removed the local demo_topdown asset folder and starter.tmx/starter.tsx. Updated source attribution to the pinned upstream image URL and kept the copied CC0 license beside the 32px derivative. The lobby preview and gameplay config now share level-scroll.tmx as the default. level-schema.tmx and level-schema.tsx remain test-only; starter.png remains only as the schema tileset image. Verified: cargo fmt --all, cargo check --locked, clippy with -D warnings, and cargo test --workspace --locked (57 passed); Tiled 1.12.2 opened and exported the 32x40 map with five expected layers and one tileset; just context passed; cargo run stayed active after startup. Runtime logged non-fatal unknown-property warnings for level_id, initial_preset_id, and character, plus the host monitor-selection warning. AC #5 is verified. Human M1 walkthrough and gate acceptance remain pending.
 
 Pause exit behavior (2026-12-12): Escape still pauses from gameplay. While paused, Escape writes Bevy AppExit::Success immediately; Space remains the resume key and the neutral-control gate remains in effect. Updated the manual, disconnected-gamepad, and rejoined-gamepad pause messages. The user confirmed the first Escape opens pause; regression tests confirm the paused Escape exit message, Space resume transition, and prompt text. Required Nix sequence passed with 60 tests; just context passed. AC #6 is verified. Full manual M1 fixture walkthrough remains pending under AC #1.
+
+Human review sign-off (2026-12-12): The user confirmed that the M1 gate passed. This satisfies AC #1 and authorizes starting Milestone 2.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+M1 movement gate passed by human review. The movement, collision, traversal, camera, pause, and fixture criteria are recorded as verified, with hardware and full-playthrough limitations retained in the notes. Proceeding to M2.
+<!-- SECTION:FINAL_SUMMARY:END -->

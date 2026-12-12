@@ -3,7 +3,7 @@ use bevy::prelude::*;
 use super::{LobbyAssignments, RawMovementIntent, SemanticAction, SemanticActionBuffer};
 use crate::{
     model::{GameTuning, PlayerId},
-    state::GameplaySet,
+    state::{GameState, GameplaySet},
 };
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -92,7 +92,7 @@ impl MappedMovementIntent {
         self.0[player_index(player)]
     }
 
-    pub(super) fn clear(&mut self) {
+    pub(crate) fn clear(&mut self) {
         self.0 = [Vec2::ZERO; 2];
     }
 
@@ -113,7 +113,7 @@ impl InputGate {
         self.blocked
     }
 
-    pub(super) fn block_until_neutral(&mut self) {
+    pub(crate) fn block_until_neutral(&mut self) {
         self.blocked = true;
     }
 }
@@ -129,12 +129,27 @@ pub(super) fn input_plugin(app: &mut App) {
     app.init_resource::<InputMappings>()
         .init_resource::<MappedMovementIntent>()
         .init_resource::<InputGate>()
+        .add_systems(OnEnter(GameState::Loading), reset_gameplay_controls)
         .add_systems(
             Update,
             (update_input_gate, apply_movement_mapping)
                 .chain()
                 .in_set(GameplaySet::InputMapping),
         );
+}
+
+fn reset_gameplay_controls(
+    mut mappings: ResMut<InputMappings>,
+    mut raw: ResMut<RawMovementIntent>,
+    mut mapped: ResMut<MappedMovementIntent>,
+    mut gate: ResMut<InputGate>,
+    mut actions: ResMut<SemanticActionBuffer>,
+) {
+    *mappings = InputMappings::default();
+    *raw = RawMovementIntent::default();
+    *mapped = MappedMovementIntent::default();
+    gate.block_until_neutral();
+    actions.clear();
 }
 
 fn update_input_gate(
@@ -258,9 +273,15 @@ mod tests {
 
     use super::{
         ActionBindingMapping, InputGate, InputMappings, MovementTransform, advance_gate,
-        gamepad_controls_are_neutral, keyboard_controls_are_neutral,
+        gamepad_controls_are_neutral, keyboard_controls_are_neutral, reset_gameplay_controls,
     };
-    use crate::{input::SemanticAction, model::PlayerId};
+    use crate::{
+        input::{
+            ActionEdge, DeviceBinding, LobbyAssignments, LobbyMode, MappedMovementIntent,
+            RawMovementIntent, SemanticAction, SemanticActionBuffer,
+        },
+        model::PlayerId,
+    };
 
     #[test]
     fn every_cardinal_and_diagonal_vector_has_the_expected_absolute_transform() {
@@ -360,6 +381,77 @@ mod tests {
         });
         advance_gate(&mut gate, 2, false, &mut actions);
         assert_eq!(actions.take_pending().len(), 1);
+    }
+
+    #[test]
+    fn level_reset_restores_mappings_clears_intents_and_keeps_bindings_gated() {
+        let mut assignments = LobbyAssignments::default();
+        assignments.select_mode(LobbyMode::TwoKeyboards);
+        let mut mappings = InputMappings::default();
+        mappings.set_movement(PlayerId::One, MovementTransform::Rotate180);
+        mappings.set_actions(PlayerId::Two, ActionBindingMapping::SwapCastAndInteract);
+        let mut raw = RawMovementIntent::default();
+        raw.set_for_test(PlayerId::One, Vec2::X);
+        let mut mapped = MappedMovementIntent::default();
+        mapped.set_for_test(PlayerId::Two, Vec2::Y);
+        let mut actions = SemanticActionBuffer::default();
+        actions.push_for_test(ActionEdge {
+            player: PlayerId::One,
+            action: SemanticAction::Cast,
+        });
+        let mut app = App::new();
+        app.insert_resource(assignments)
+            .insert_resource(mappings)
+            .insert_resource(raw)
+            .insert_resource(mapped)
+            .insert_resource(InputGate::default())
+            .insert_resource(actions)
+            .add_systems(Update, reset_gameplay_controls);
+
+        app.update();
+
+        assert_eq!(
+            *app.world().resource::<InputMappings>(),
+            InputMappings::default()
+        );
+        assert_eq!(
+            app.world()
+                .resource::<RawMovementIntent>()
+                .get(PlayerId::One),
+            Vec2::ZERO
+        );
+        assert_eq!(
+            app.world()
+                .resource::<MappedMovementIntent>()
+                .get(PlayerId::Two),
+            Vec2::ZERO
+        );
+        assert!(
+            app.world_mut()
+                .resource_mut::<SemanticActionBuffer>()
+                .take_pending()
+                .is_empty()
+        );
+        assert_eq!(
+            app.world()
+                .resource::<LobbyAssignments>()
+                .binding(PlayerId::One),
+            Some(DeviceBinding::KeyboardWASD)
+        );
+        assert_eq!(
+            app.world()
+                .resource::<LobbyAssignments>()
+                .binding(PlayerId::Two),
+            Some(DeviceBinding::KeyboardArrows)
+        );
+
+        let mut gate = app.world_mut().resource_mut::<InputGate>();
+        assert!(gate.is_blocked());
+        let mut actions = SemanticActionBuffer::default();
+        advance_gate(&mut gate, 0, false, &mut actions);
+        assert!(gate.is_blocked());
+        advance_gate(&mut gate, 0, true, &mut actions);
+        assert!(!gate.is_blocked());
     }
 
     #[test]

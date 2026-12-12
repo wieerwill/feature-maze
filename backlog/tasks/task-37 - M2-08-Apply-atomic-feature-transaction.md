@@ -1,9 +1,11 @@
 ---
 id: TASK-37
 title: M2-08 - Apply atomic feature transaction
-status: To Do
-assignee: []
+status: Done
+assignee:
+  - '@codex'
 created_date: '2026-12-11T22:10:53Z'
+updated_date: '2026-12-12T14:00:54Z'
 labels:
   - seed-M2-08
   - priority-P0
@@ -24,6 +26,12 @@ dependencies:
 documentation:
   - requirements.md
   - README.md
+modified_files:
+  - src/features.rs
+  - src/input/actions.rs
+  - src/input/mapping.rs
+  - src/input/mod.rs
+  - src/main.rs
 priority: high
 type: task
 ordinal: 36000
@@ -62,8 +70,29 @@ Boundary: Implement only the steps above. Referenced requirements may be complet
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Double swap restores slots.
-- [ ] #2 repeated absolute rotation unchanged.
-- [ ] #3 independent categories persist.
-- [ ] #4 no half-applied state or stale cast.
+- [x] #1 Double swap restores slots.
+- [x] #2 repeated absolute rotation unchanged.
+- [x] #3 independent categories persist.
+- [x] #4 no half-applied state or stale cast.
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Compute both players' replacement mappings and ability slots from current state before mutation.
+2. Commit all categories together while preserving identity, mana/cooldown, traversal, and controller bindings.
+3. Clear stale movement/action intents, block controls until both bindings are neutral, and publish a post-commit feature notification.
+4. Add transaction regressions for double swap, absolute replacement, independent categories, held input, resource preservation, and missing-player atomicity; run the required Nix checks.
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Prepared both players state before mutation and committed mappings plus ability slots together. The transaction preserves identity, facing, and separate mana/cooldown components; it clears mapped movement and queued action edges, blocks the shared input gate until neutral, and publishes FeatureApplied after commit. Regression coverage: double swap, repeated absolute rotation, independent categories, zero mana/cooldown preservation, stale intent clearing, notification, and missing-player atomicity. Verification: cargo fmt --all, cargo check, cargo clippy --workspace --all-targets --all-features -- -D warnings, cargo test --workspace (91 passed), just context, and git diff --check.
+<!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Implemented atomic feature application for both players. Mapping replacements are absolute, slot exchange preserves each player identity and resources, stale intents are cleared, all controls are gated until neutral, and successful commits publish trigger/feature notification. Verified with required formatting, check, strict Clippy, 91 workspace tests, context refresh, and diff check.
+<!-- SECTION:FINAL_SUMMARY:END -->

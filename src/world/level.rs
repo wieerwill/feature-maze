@@ -3,7 +3,7 @@ use std::{
     path::Path,
 };
 
-use bevy::prelude::{Resource, UVec2, Vec2};
+use bevy::prelude::{Component, Resource, UVec2, Vec2};
 use bevy_ecs_tiled::{
     prelude::{TilemapAnchor, TilemapGridSize, TilemapSize, TilemapTileSize, TilemapType},
     tiled::{self, ObjectShape, Orientation, PropertyValue},
@@ -11,19 +11,27 @@ use bevy_ecs_tiled::{
 
 use crate::model::{AbilityKind, CharacterKind, LevelId, StableObjectId};
 
-#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct FeatureId(String);
 
 impl FeatureId {
+    pub fn new(id: impl Into<String>) -> Self {
+        Self(id.into())
+    }
+
     pub fn as_str(&self) -> &str {
         &self.0
     }
 }
 
-#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct PresetId(String);
 
 impl PresetId {
+    pub fn new(id: impl Into<String>) -> Self {
+        Self(id.into())
+    }
+
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -41,10 +49,24 @@ pub struct TraversalRect {
     pub bounds: WorldRect,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BarrierGeometry {
+    pub id: StableObjectId,
+    pub color: AbilityKind,
+    pub bounds: WorldRect,
+}
+
+#[derive(Component, Clone, Copy, Debug, Eq, PartialEq)]
+pub struct BarrierState {
+    pub id: StableObjectId,
+    pub color: AbilityKind,
+}
+
 #[derive(Resource, Clone, Debug, Default, PartialEq)]
 pub struct CollisionGeometry {
     pub bounds: Option<WorldRect>,
     pub solids: Vec<WorldRect>,
+    pub barriers: Vec<BarrierGeometry>,
     pub traversals: Vec<TraversalRect>,
 }
 
@@ -117,6 +139,18 @@ impl LevelDefinition {
                 .iter()
                 .filter_map(|object| match object {
                     LevelObject::Solid { bounds, .. } => Some(*bounds),
+                    _ => None,
+                })
+                .collect(),
+            barriers: self
+                .objects
+                .iter()
+                .filter_map(|object| match object {
+                    LevelObject::Barrier { id, color, bounds } => Some(BarrierGeometry {
+                        id: *id,
+                        color: *color,
+                        bounds: *bounds,
+                    }),
                     _ => None,
                 })
                 .collect(),
@@ -563,7 +597,7 @@ fn safe_player_position(
         && body.max.x <= map_max.x
         && body.max.y <= map_max.y
         && !objects.iter().any(|object| {
-            matches!(object, LevelObject::Solid { bounds, .. }
+            matches!(object, LevelObject::Solid { bounds, .. } | LevelObject::Barrier { bounds, .. }
             if body.min.x < bounds.max.x && body.max.x > bounds.min.x
                 && body.min.y < bounds.max.y && body.max.y > bounds.min.y)
         })
@@ -681,8 +715,8 @@ fn ability_property(properties: &tiled::Properties, context: &str) -> Result<Abi
 mod tests {
     use bevy::prelude::Vec2;
 
-    use super::{LevelDefinition, LevelObject, LevelRegistry, WorldRect};
-    use crate::model::{AbilityKind, CharacterKind, LevelId};
+    use super::{LevelDefinition, LevelObject, LevelRegistry, WorldRect, safe_player_position};
+    use crate::model::{AbilityKind, CharacterKind, LevelId, StableObjectId};
 
     #[test]
     fn parses_level_properties_objects_and_registry_references() {
@@ -777,6 +811,8 @@ mod tests {
         assert_eq!(geometry.solids.len(), 1);
         assert_eq!(geometry.solids[0].min, Vec2::new(-512.0, 256.0));
         assert_eq!(geometry.solids[0].max, Vec2::new(-480.0, 288.0));
+        assert_eq!(geometry.barriers.len(), 1);
+        assert_eq!(geometry.barriers[0].color, AbilityKind::RedFireball);
         assert_eq!(geometry.traversals.len(), 2);
         assert!(
             geometry
@@ -790,6 +826,31 @@ mod tests {
                 .iter()
                 .any(|traversal| { traversal.allowed_character == CharacterKind::Druid })
         );
+    }
+
+    #[test]
+    fn spawn_validation_treats_barriers_as_solid_geometry() {
+        let barrier = LevelObject::Barrier {
+            id: StableObjectId::new(LevelId::new(1), 5),
+            color: AbilityKind::RedFireball,
+            bounds: WorldRect {
+                min: Vec2::ZERO,
+                max: Vec2::splat(32.0),
+            },
+        };
+
+        assert!(!safe_player_position(
+            Vec2::ZERO,
+            Vec2::splat(-100.0),
+            Vec2::splat(100.0),
+            std::slice::from_ref(&barrier),
+        ));
+        assert!(safe_player_position(
+            Vec2::new(-32.0, 0.0),
+            Vec2::splat(-100.0),
+            Vec2::splat(100.0),
+            &[barrier],
+        ));
     }
 
     #[test]
@@ -821,6 +882,7 @@ mod tests {
         assert!((spawns[0].y - spawns[1].y).abs() < 0.001);
         assert!(goal.unwrap().min.y > 500.0);
         assert_eq!(geometry.solids.len(), 5);
+        assert!(geometry.barriers.is_empty());
         assert_eq!(geometry.traversals.len(), 2);
         assert_eq!(
             geometry.bounds,

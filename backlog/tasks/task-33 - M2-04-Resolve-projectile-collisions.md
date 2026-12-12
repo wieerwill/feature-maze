@@ -1,9 +1,11 @@
 ---
 id: TASK-33
 title: M2-04 - Resolve projectile collisions
-status: To Do
-assignee: []
+status: Done
+assignee:
+  - '@codex'
 created_date: '2026-12-11T22:10:43Z'
+updated_date: '2026-12-12T13:14:31Z'
 labels:
   - seed-M2-04
   - priority-P0
@@ -17,6 +19,9 @@ dependencies:
   - TASK-23
 documentation:
   - requirements.md
+  - README.md
+modified_files:
+  - src/abilities.rs
   - README.md
 priority: high
 type: task
@@ -51,7 +56,28 @@ Boundary: Implement only the steps above. Referenced requirements may be complet
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 High-speed shot cannot cross solid.
-- [ ] #2 partner never blocks or takes damage.
-- [ ] #3 deterministic earliest hit.
+- [x] #1 High-speed shot cannot cross solid.
+- [x] #2 partner never blocks or takes damage.
+- [x] #3 deterministic earliest hit.
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Add a deterministic swept-point versus expanded solid-rectangle helper, including contact fraction and normal.
+2. Integrate the sweep into virtual-time projectile advancement; consume projectiles at solid contact and keep player bodies out of the collision query.
+3. Add focused tests for high-speed blocking, earliest contact and stable ties, and confirm players do not participate.
+4. Run formatting, check, clippy, workspace tests, refresh context, then record evidence and finalize the task.
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Added a swept AABB test for 12-unit projectiles against authored solids and map bounds. The sweep consumes the projectile at earliest contact; equal-time hits resolve by geometry order. Player entities are excluded from the projectile query. Evidence: high-speed wall contact stops at the expanded wall edge, equal-time geometry selects index 0, a partner in the path does not stop or change, and map bounds stop shots. cargo fmt --all, cargo check, cargo clippy --workspace --all-targets --all-features -- -D warnings, cargo test --workspace (76 passed), just context, and git diff --check passed. README contains the manual wall and partner checks; interactive play was not run.
+<!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Implemented deterministic swept projectile collision against authored solid rectangles and level bounds. Projectiles stop and despawn at first contact; player entities are excluded. Verified with swept-impact, stable-tie, bounds, and partner-path tests; all 76 workspace tests and required Nix checks passed.
+<!-- SECTION:FINAL_SUMMARY:END -->

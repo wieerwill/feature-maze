@@ -1,5 +1,5 @@
 <?xml version='1.0' encoding='UTF-8'?>
-<map version="1.10" tiledversion="1.12.2" orientation="orthogonal" renderorder="right-down" width="32" height="40" tilewidth="32" tileheight="32" infinite="0" nextlayerid="6" nextobjectid="11">
+<map version="1.10" tiledversion="1.12.2" orientation="orthogonal" renderorder="right-down" width="32" height="40" tilewidth="32" tileheight="32" infinite="0" nextlayerid="6" nextobjectid="12">
  <properties>
   <property name="level_id" type="int" value="8" />
   <property name="initial_preset_id" type="string" value="intro_default" />
@@ -118,5 +118,10 @@
    </properties>
   </object>
   <object id="10" name="North reunion goal" class="Goal" x="448" y="64" width="128" height="64" />
+  <object id="11" name="Control inversion trap" class="Trap" x="480" y="1088" width="64" height="32">
+   <properties>
+    <property name="feature_id" type="string" value="invert_controls" />
+   </properties>
+  </object>
  </objectgroup>
 </map>
