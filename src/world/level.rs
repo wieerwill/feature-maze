@@ -892,13 +892,13 @@ mod tests {
     }
 
     #[test]
-    fn level_001_has_southern_spawns_northern_goal_and_open_bounds() {
+    fn level_001_has_safe_spawns_goal_checkpoint_and_reversed_gates() {
         let level = LevelDefinition::load_validated(
-            "assets/fixtures/level-001.tmx",
+            "assets/levels/level-001.tmx",
             &["invert_controls", "swap_abilities"],
             &["intro_default"],
         )
-        .expect("scrolling fixture should satisfy the co-op schema");
+        .expect("production level should satisfy the co-op schema");
         let geometry = level.collision_geometry();
         let spawns: Vec<_> = level
             .objects
@@ -923,11 +923,76 @@ mod tests {
         assert!(spawns.iter().all(|position| position.y < 0.0));
         assert!((spawns[0].y - spawns[1].y).abs() < 0.001);
         let (goal_bounds, goal_destination) = goal.unwrap();
+        let goal_size = goal_bounds.max - goal_bounds.min;
         assert!(goal_bounds.min.y > 500.0);
+        assert!(goal_size.x >= 64.0 && goal_size.y >= 32.0);
         assert_eq!(goal_destination, Some("level-002.tmx"));
         assert_eq!(geometry.solids.len(), 20);
-        assert!(geometry.barriers.is_empty());
+        assert_eq!(geometry.barriers.len(), 2);
         assert_eq!(geometry.traversals.len(), 2);
+        let barrier_colors: Vec<_> = level
+            .objects
+            .iter()
+            .filter_map(|object| match object {
+                LevelObject::Barrier { color, .. } => Some(*color),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(barrier_colors.len(), 2);
+        assert!(barrier_colors.contains(&AbilityKind::RedFireball));
+        assert!(barrier_colors.contains(&AbilityKind::BlueFireball));
+        let (checkpoint_id, checkpoint_bounds) = level
+            .objects
+            .iter()
+            .find_map(|object| match object {
+                LevelObject::Checkpoint {
+                    id,
+                    feature_id,
+                    bounds,
+                } if feature_id.as_str() == "swap_abilities" => Some((*id, *bounds)),
+                _ => None,
+            })
+            .expect("production level should include the ability exchange checkpoint");
+        assert_eq!(
+            checkpoint_bounds.max - checkpoint_bounds.min,
+            Vec2::splat(64.0)
+        );
+        let respawns: Vec<_> = level
+            .objects
+            .iter()
+            .filter_map(|object| match object {
+                LevelObject::Respawn {
+                    checkpoint_id,
+                    character,
+                    position,
+                    ..
+                } => Some((*checkpoint_id, *character, *position)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(respawns.len(), 2);
+        assert!(
+            respawns
+                .iter()
+                .any(|(_, character, _)| *character == CharacterKind::Witch)
+        );
+        assert!(
+            respawns
+                .iter()
+                .any(|(_, character, _)| *character == CharacterKind::Druid)
+        );
+        assert!(
+            respawns
+                .iter()
+                .all(|(id, _, _)| *id == checkpoint_id.object())
+        );
+        assert!(respawns.iter().all(|(_, _, position)| {
+            position.x > checkpoint_bounds.min.x
+                && position.x < checkpoint_bounds.max.x
+                && position.y > checkpoint_bounds.min.y
+                && position.y < checkpoint_bounds.max.y
+        }));
+        assert!(respawns[0].2.distance(respawns[1].2) >= 32.0);
         assert_eq!(
             geometry.bounds,
             Some(WorldRect {
@@ -938,24 +1003,14 @@ mod tests {
     }
 
     #[test]
-    fn numbered_followup_fixtures_validate_with_unique_ids() {
-        let fixtures = [
-            (
-                "assets/fixtures/level-002.tmx",
-                9,
-                40,
-                Some("level-003.tmx"),
-            ),
-            (
-                "assets/fixtures/level-003.tmx",
-                10,
-                40,
-                Some("level-004.tmx"),
-            ),
-            ("assets/fixtures/level-004.tmx", 11, 44, None),
+    fn numbered_production_maps_validate_with_unique_ids() {
+        let maps = [
+            ("assets/levels/level-002.tmx", 9, 40, Some("level-003.tmx")),
+            ("assets/levels/level-003.tmx", 10, 40, Some("level-004.tmx")),
+            ("assets/levels/level-004.tmx", 11, 44, None),
         ];
 
-        for (path, level_id, height, destination) in fixtures {
+        for (path, level_id, height, destination) in maps {
             let level = LevelDefinition::load_validated(
                 path,
                 &["invert_controls", "swap_abilities"],
@@ -996,8 +1051,8 @@ mod tests {
         let features = ["invert_controls", "swap_abilities"];
         let presets = ["intro_default"];
         let mut level =
-            LevelDefinition::load_validated("assets/fixtures/level-001.tmx", &features, &presets)
-                .expect("the first fixture should have a valid next destination");
+            LevelDefinition::load_validated("assets/levels/level-001.tmx", &features, &presets)
+                .expect("the first production map should have a valid next destination");
         let (bounds, first_goal_id) = level
             .objects
             .iter()

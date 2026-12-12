@@ -6,8 +6,8 @@ use crate::state::GameState;
 pub mod level;
 pub mod lifecycle;
 
-const DEFAULT_LEVEL_ASSET_PATH: &str = "fixtures/level-001.tmx";
-const DEFAULT_LEVEL_DEFINITION_PATH: &str = "assets/fixtures/level-001.tmx";
+const DEFAULT_LEVEL_ASSET_PATH: &str = "levels/level-001.tmx";
+const DEFAULT_LEVEL_DEFINITION_PATH: &str = "assets/levels/level-001.tmx";
 
 pub struct WorldPlugin;
 
@@ -54,15 +54,12 @@ mod tests {
     };
     use crate::state::{GameFlowPlugin, GameState};
 
-    const TEST_LEVEL_PATH: &str = "assets/fixtures/level-001.tmx";
+    const TEST_LEVEL_PATH: &str = "assets/levels/level-001.tmx";
 
     #[test]
     fn default_gameplay_level_points_at_level_001() {
-        assert_eq!(DEFAULT_LEVEL_ASSET_PATH, "fixtures/level-001.tmx");
-        assert_eq!(
-            DEFAULT_LEVEL_DEFINITION_PATH,
-            "assets/fixtures/level-001.tmx"
-        );
+        assert_eq!(DEFAULT_LEVEL_ASSET_PATH, "levels/level-001.tmx");
+        assert_eq!(DEFAULT_LEVEL_DEFINITION_PATH, "assets/levels/level-001.tmx");
     }
 
     #[test]
@@ -81,7 +78,7 @@ mod tests {
         let mut loader = Loader::new();
         let map = loader
             .load_tmx_map(TEST_LEVEL_PATH)
-            .expect("test fixture should resolve its relative tileset and image");
+            .expect("production map should resolve its relative tileset and image");
 
         assert_eq!((map.width, map.height), (32, 40));
         assert_eq!(map.tilesets().len(), 1);

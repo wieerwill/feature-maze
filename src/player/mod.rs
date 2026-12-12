@@ -606,12 +606,13 @@ mod tests {
     #[test]
     fn level_001_uses_authored_solids_traversals_and_world_bounds() {
         let level = LevelDefinition::load_validated(
-            "assets/fixtures/level-001.tmx",
+            "assets/levels/level-001.tmx",
             &["invert_controls", "swap_abilities"],
             &["intro_default"],
         )
-        .expect("scrolling fixture should validate");
-        let geometry = level.collision_geometry();
+        .expect("production level should validate");
+        let mut geometry = level.collision_geometry();
+        geometry.barriers.clear();
         let half_extents = Vec2::splat(16.0);
         let bounds = geometry.bounds.unwrap();
         let solid = geometry

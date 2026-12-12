@@ -99,7 +99,7 @@ Camera reference: for viewport height H, player center y, half-height r and marg
 | L-07 | P0/D | Finite orthogonal TMX, local TSX/PNG, fixed width, variable height, grid-aligned rectangles, relative asset paths. | Load disposable fixture and human map. |
 | L-08 | P0/D | Validate schema, stable IDs, bounds, spawn count, feature references, trigger area and goal capacity; errors identify map and object. | Load malformed fixtures and inspect diagnostics. |
 | L-09 | P0/D | One coordinate conversion boundary from Tiled Y-down to Bevy Y-up; no double conversion. | Compare known fixture object positions and map edges. |
-| L-10 | P0/D | Agent may create tiny disposable integration fixture and schema documentation; never overwrite human production maps. | Inspect diffs. |
+| L-10 | P0/D | Agent may create tiny disposable integration fixtures and schema documentation. With explicit user authorization, the agent may make minimal gameplay-object edits to existing production maps; it must not generate or replace a production map. | Inspect diffs. |
 
 ### Tiled authoring schema v1 (verified with the pinned plugin)
 

@@ -446,11 +446,11 @@ mod tests {
     #[test]
     fn camera_tracks_northward_movement_in_level_001() {
         let level = LevelDefinition::load_validated(
-            "assets/fixtures/level-001.tmx",
+            "assets/levels/level-001.tmx",
             &["invert_controls", "swap_abilities"],
             &["intro_default"],
         )
-        .expect("scrolling fixture should validate");
+        .expect("production level should validate");
         let positions = PlayerId::ALL.map(|player_id| {
             let character = player_id.character();
             level
@@ -464,7 +464,7 @@ mod tests {
                     } if *spawn_character == character => Some(*position),
                     _ => None,
                 })
-                .expect("fixture has a spawn for each player")
+                .expect("production level has a spawn for each player")
         });
         let mut app = App::new();
         app.insert_resource(GameTuning::default())

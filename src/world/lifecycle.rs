@@ -1016,7 +1016,7 @@ mod tests {
         let error = load_validated_level(&config)
             .expect_err("a missing goal destination must not enter gameplay");
 
-        assert!(error.contains("assets/fixtures/missing-level.tmx"));
+        assert!(error.contains("assets/levels/missing-level.tmx"));
         let mut lifecycle = LevelLifecycle::default();
         let mut next_state = NextState::Unchanged;
         fail_load(&mut lifecycle, &mut next_state, error);

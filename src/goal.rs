@@ -252,8 +252,8 @@ mod tests {
             GameState::Loading
         );
         let config = app.world().resource::<LevelLifecycleConfig>();
-        assert_eq!(config.definition_path, "assets/fixtures/level-002.tmx");
-        assert_eq!(config.asset_path, "fixtures/level-002.tmx");
+        assert_eq!(config.definition_path, "assets/levels/level-002.tmx");
+        assert_eq!(config.asset_path, "levels/level-002.tmx");
         assert_eq!(completion_overlays(&mut app), 0);
     }
 
@@ -266,8 +266,8 @@ mod tests {
         app.update();
 
         let config = app.world().resource::<LevelLifecycleConfig>();
-        assert_eq!(config.definition_path, "assets/fixtures/level-003.tmx");
-        assert_eq!(config.asset_path, "fixtures/level-003.tmx");
+        assert_eq!(config.definition_path, "assets/levels/level-003.tmx");
+        assert_eq!(config.asset_path, "levels/level-003.tmx");
     }
 
     #[test]

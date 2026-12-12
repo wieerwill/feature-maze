@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<map version="1.10" tiledversion="1.12.2" orientation="orthogonal" renderorder="right-down" width="32" height="40" tilewidth="32" tileheight="32" infinite="0" nextlayerid="6" nextobjectid="35">
+<map version="1.10" tiledversion="1.12.2" orientation="orthogonal" renderorder="right-down" width="32" height="40" tilewidth="32" tileheight="32" infinite="0" nextlayerid="6" nextobjectid="40">
  <properties>
   <property name="initial_preset_id" value="intro_default"/>
   <property name="level_id" type="int" value="8"/>
@@ -141,6 +141,35 @@
    <properties>
     <property name="feature_id" value="invert_controls"/>
    </properties>
+  </object>
+  <object id="35" name="Blue gate in Witch route" type="Barrier" x="192" y="288" width="64" height="64">
+   <properties>
+    <property name="color" value="blue"/>
+   </properties>
+  </object>
+  <object id="36" name="Red gate in Druid route" type="Barrier" x="736" y="960" width="64" height="64">
+   <properties>
+    <property name="color" value="red"/>
+   </properties>
+  </object>
+  <object id="37" name="Ability exchange checkpoint" type="Checkpoint" x="448" y="1056" width="64" height="64">
+   <properties>
+    <property name="feature_id" value="swap_abilities"/>
+   </properties>
+  </object>
+  <object id="38" name="Witch checkpoint respawn" type="Respawn" x="464" y="1072">
+   <properties>
+    <property name="checkpoint_id" type="int" value="37"/>
+    <property name="character" value="witch"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="39" name="Druid checkpoint respawn" type="Respawn" x="496" y="1104">
+   <properties>
+    <property name="checkpoint_id" type="int" value="37"/>
+    <property name="character" value="druid"/>
+   </properties>
+   <point/>
   </object>
  </objectgroup>
 </map>
