@@ -1,5 +1,8 @@
 use bevy::{asset::RecursiveDependencyLoadState, prelude::*};
-use bevy_ecs_tiled::prelude::{TiledMap, TiledMapAsset, TilemapAnchor};
+use bevy_ecs_tiled::prelude::{
+    TilePos, TileStorage, TileVisible, TiledMap, TiledMapAsset, TiledName, TiledPostUpdateSystems,
+    TiledTilemapOf, TilemapAnchor,
+};
 use std::path::Path;
 
 use crate::{
@@ -97,6 +100,12 @@ impl Plugin for LevelLifecyclePlugin {
                 Update,
                 finish_level_load.run_if(in_state(GameState::Loading)),
             )
+            .add_systems(
+                PostUpdate,
+                hide_destroyed_decoration
+                    .after(TiledPostUpdateSystems::SyncRender)
+                    .run_if(in_state(GameState::Playing)),
+            )
             .add_systems(OnEnter(GameState::Complete), reset_config_to_first_level)
             .add_systems(OnEnter(GameState::Complete), unload_level);
     }
@@ -180,6 +189,46 @@ fn finish_level_load(
     }
 }
 
+fn hide_destroyed_decoration(
+    lifecycle: Res<LevelLifecycle>,
+    geometry: Res<CollisionGeometry>,
+    layers: Query<&TiledName>,
+    tilemaps: Query<(&TiledTilemapOf, Ref<TileStorage>)>,
+    mut tiles: Query<&mut TileVisible>,
+) {
+    let (Some(level), Some(map_bounds)) = (&lifecycle.definition, geometry.bounds) else {
+        return;
+    };
+    for (layer, storage) in &tilemaps {
+        if !(geometry.is_changed() || storage.is_changed())
+            || !layers.get(layer.0).is_ok_and(|name| name.0 == "Decoration")
+        {
+            continue;
+        }
+        for object in &level.objects {
+            let LevelObject::Destructible { id, bounds, .. } = object else {
+                continue;
+            };
+            if geometry.barriers.iter().any(|barrier| barrier.id == *id) {
+                continue;
+            }
+            // TilePos and gameplay bounds both start at the bottom of the map.
+            let cell = level.tile_size_pixels.as_vec2();
+            let min = ((bounds.min - map_bounds.min) / cell).as_uvec2();
+            let end = ((bounds.max - map_bounds.min) / cell).as_uvec2();
+            for y in min.y..end.y {
+                for x in min.x..end.x {
+                    if let Some(tile) = storage.checked_get(&TilePos::new(x, y))
+                        && let Ok(mut visible) = tiles.get_mut(tile)
+                    {
+                        visible.0 = false;
+                    }
+                }
+            }
+        }
+    }
+}
+
 fn fail_load(lifecycle: &mut LevelLifecycle, next_state: &mut NextState<GameState>, error: String) {
     error!("Level load failed: {error}");
     lifecycle.status = LevelLoadStatus::Failed;
@@ -213,23 +262,33 @@ fn spawn_level_objects(
                 ability_preset.slots_for(*character),
                 AbilityResources::full(tuning),
             ),
-            LevelObject::Barrier { id, color, bounds } => {
-                let (name, render_color) = match color {
-                    AbilityKind::RedFireball => ("Red barrier", Color::srgb(0.82, 0.16, 0.14)),
-                    AbilityKind::BlueFireball => ("Blue barrier", Color::srgb(0.18, 0.35, 0.86)),
+            LevelObject::Barrier { id, color, bounds }
+            | LevelObject::Destructible { id, color, bounds } => {
+                let kind = if matches!(object, LevelObject::Destructible { .. }) {
+                    "stone"
+                } else {
+                    "barrier"
+                };
+                let (color_name, render_color) = match color {
+                    AbilityKind::RedFireball => ("Red", Color::srgb(0.82, 0.16, 0.14)),
+                    AbilityKind::BlueFireball => ("Blue", Color::srgb(0.18, 0.35, 0.86)),
                 };
                 let center = (bounds.min + bounds.max) / 2.0;
-                commands.spawn((
+                let mut entity = commands.spawn((
                     LevelOwned,
-                    Name::new(format!("{name} {}", id.object())),
+                    Name::new(format!("{color_name} {kind} {}", id.object())),
                     AuthoredLevelObject(object.clone()),
                     BarrierState {
                         id: *id,
                         color: *color,
                     },
-                    Sprite::from_color(render_color, bounds.max - bounds.min),
-                    Transform::from_translation(center.extend(1.0)),
                 ));
+                if matches!(object, LevelObject::Barrier { .. }) {
+                    entity.insert((
+                        Sprite::from_color(render_color, bounds.max - bounds.min),
+                        Transform::from_translation(center.extend(1.0)),
+                    ));
+                }
             }
             LevelObject::Trap {
                 id,
@@ -330,6 +389,7 @@ fn object_id(object: &LevelObject) -> u32 {
         | LevelObject::Solid { id, .. }
         | LevelObject::Traversal { id, .. }
         | LevelObject::Barrier { id, .. }
+        | LevelObject::Destructible { id, .. }
         | LevelObject::Trap { id, .. }
         | LevelObject::Checkpoint { id, .. }
         | LevelObject::Respawn { id, .. }
@@ -404,6 +464,63 @@ mod tests {
             BarrierState, CollisionGeometry, LevelDefinition, LevelObject, PresetId, WorldRect,
         },
     };
+
+    #[test]
+    fn destruction_hides_only_the_stones_decoration_tiles() {
+        use bevy_ecs_tiled::prelude::{
+            TilePos, TileStorage, TileVisible, TiledName, TiledTilemapOf, TilemapSize,
+        };
+        use bevy_ecs_tiled::tiled::Loader;
+
+        let config = LevelLifecycleConfig::default();
+        let definition = load_validated_level(&config).unwrap();
+        let map = Loader::new().load_tmx_map(config.definition_path).unwrap();
+        let mut app = App::new();
+        app.insert_resource(definition.collision_geometry())
+            .insert_resource(LevelLifecycle {
+                definition: Some(definition),
+                ..default()
+            })
+            .add_systems(PostUpdate, super::hide_destroyed_decoration);
+
+        let mut expected = Vec::new();
+        for layer in map.layers() {
+            let Some(tile_layer) = layer.as_tile_layer() else {
+                continue;
+            };
+            let entity = app.world_mut().spawn(TiledName(layer.name.clone())).id();
+            let mut storage = TileStorage::empty(TilemapSize::new(map.width, map.height));
+            for y in 32..=35 {
+                for x in 13..=16 {
+                    if tile_layer.get_tile(x, y).is_some() {
+                        let tile = app.world_mut().spawn(TileVisible(true)).id();
+                        storage.set(&TilePos::new(x as u32, map.height - 1 - y as u32), tile);
+                        let covered = layer.name == "Decoration"
+                            && (14..16).contains(&x)
+                            && (33..35).contains(&y);
+                        expected.push((tile, covered));
+                    }
+                }
+            }
+            app.world_mut().spawn((TiledTilemapOf(entity), storage));
+        }
+        assert_eq!(expected.iter().filter(|(_, covered)| *covered).count(), 4);
+        app.update();
+        assert!(
+            expected
+                .iter()
+                .all(|(tile, _)| app.world().get::<TileVisible>(*tile).unwrap().0)
+        );
+
+        app.world_mut()
+            .resource_mut::<CollisionGeometry>()
+            .barriers
+            .retain(|barrier| barrier.id.object() != 42);
+        app.update();
+        for (tile, covered) in expected {
+            assert_eq!(app.world().get::<TileVisible>(tile).unwrap().0, !covered);
+        }
+    }
 
     #[derive(Resource)]
     struct FixtureDefinition(LevelDefinition);
@@ -568,7 +685,7 @@ mod tests {
             app.world()
                 .resource::<LevelLifecycleConfig>()
                 .definition_path,
-            "level-004.tmx"
+            "assets/levels/level-004.tmx"
         );
 
         app.world_mut()
@@ -802,6 +919,10 @@ mod tests {
             },
             Color::srgb(0.18, 0.35, 0.86),
         )));
+        let mut stones = app
+            .world_mut()
+            .query_filtered::<&BarrierState, Without<Sprite>>();
+        assert_eq!(stones.single(app.world()).unwrap().id.object(), 15);
         let traps: Vec<_> = app
             .world_mut()
             .query::<(&OneShotTrap, &Sprite)>()
@@ -974,7 +1095,7 @@ mod tests {
                     .query::<&BarrierState>()
                     .iter(app.world())
                     .count(),
-                2
+                3
             );
             assert!(
                 app.world_mut()
@@ -1113,6 +1234,14 @@ mod tests {
                 _ => None,
             })
             .expect("schema fixture should have a barrier");
+        let stone = definition
+            .objects
+            .iter()
+            .find_map(|object| match object {
+                LevelObject::Destructible { id, .. } => Some(*id),
+                _ => None,
+            })
+            .expect("schema fixture should have a destructible stone");
         let goal_bounds = definition
             .objects
             .iter()
@@ -1266,11 +1395,17 @@ mod tests {
                 .iter(app.world())
                 .any(|barrier| barrier.id == barrier_id)
         );
-        assert!(
-            app.world()
-                .resource::<CollisionGeometry>()
-                .barriers
-                .is_empty()
+        let remaining_barriers: Vec<_> = app
+            .world()
+            .resource::<CollisionGeometry>()
+            .barriers
+            .iter()
+            .map(|barrier| barrier.id)
+            .collect();
+        assert_eq!(
+            remaining_barriers,
+            [stone],
+            "the matching shot removes the red barrier; the blue destructible stone must remain"
         );
 
         let goal_center = (goal_bounds.min + goal_bounds.max) / 2.0;

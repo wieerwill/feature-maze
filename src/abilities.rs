@@ -202,9 +202,11 @@ fn advance_projectiles(
             commands.entity(entity).despawn();
         }
     }
-    geometry
-        .barriers
-        .retain(|barrier| !barrier_despawns.contains(&barrier.id));
+    if !barrier_despawns.is_empty() {
+        geometry
+            .barriers
+            .retain(|barrier| !barrier_despawns.contains(&barrier.id));
+    }
     for entity in projectile_despawns {
         commands.entity(entity).despawn();
     }
@@ -971,15 +973,13 @@ mod tests {
         advance_collision_test_app(&mut app);
 
         let mut barriers = app.world_mut().query::<&BarrierState>();
-        assert_eq!(barriers.iter(app.world()).count(), 0);
+        let remaining = barriers.single(app.world()).unwrap();
+        assert_eq!(remaining.id.object(), 42);
         assert!(app.world().get::<Projectile>(blue_shot).is_none());
         assert!(app.world().get::<Projectile>(red_shot).is_none());
-        assert!(
-            app.world()
-                .resource::<CollisionGeometry>()
-                .barriers
-                .is_empty()
-        );
+        let colliders = &app.world().resource::<CollisionGeometry>().barriers;
+        assert_eq!(colliders.len(), 1);
+        assert_eq!(colliders[0].id, remaining.id);
     }
 
     #[test]
