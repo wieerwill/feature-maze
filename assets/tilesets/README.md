@@ -19,3 +19,38 @@ copied as `LICENSE-CC0.txt` beside the derivative.
 co-op game takes collision and traversal rules from its own map object layers.
 The production progression maps that use this tileset are under
 `assets/levels/`, starting with `level-001.tmx`.
+
+## Existing map and tile workflow
+
+There is no repository-owned tile-processing program, tileset generator,
+image-conversion command, or tile-specific `just` recipe. The checked-in
+`sokoban-32.png` is already the 32-pixel nearest-neighbor derivative; its
+generation command and source image are not part of this repository.
+
+Open the existing editor with `nix develop -c tiled`, or enter `nix develop`
+and run `tiled`. Tiled edits the finite orthogonal TMX maps directly. A TMX
+references a TSX by a relative path, and the TSX maps tile IDs to regions in a
+local PNG. The authored TMX, TSX, and PNG files are the runtime inputs; there is
+no additional export or build step for ground tiles.
+
+`Ground` and `Decoration` are visual tile layers. Their tile IDs do not create
+gameplay collision. `Collision`, `Traversal`, and `Gameplay` are separate
+object layers parsed by `LevelDefinition::from_tiled_map` in
+`src/world/level.rs`. `WorldPlugin` installs `TiledPlugin` and loads the map
+with `TilemapAnchor::Center`; the plugin renders the tile layers through its
+tilemap integration. The level adapter validates gameplay objects and uses
+`centered_world_position` to center and convert their Tiled Y-down positions
+to Bevy Y-up world coordinates once. `LevelLifecycle` applies that validated
+geometry and spawns the gameplay entities after map dependencies load.
+
+The logical tile size is 32 by 32 Tiled pixels and 32 by 32 world units. Maps
+are 32 tiles wide and may vary in height; the logical camera view is 32 by 18
+tiles (1024 by 576 world units). The current PNG files under `assets/tiles/`
+are not referenced by a TSX or production TMX map, so they are not part of the
+existing renderer pipeline yet. Their asset validation and licensing are
+tracked separately.
+
+Terrain work should extend the existing Tiled asset and level lifecycle rather
+than add a second editor, map parser, or CLI wrapper. The present renderer
+handles discrete tileset cells; continuous ground texture rendering is not
+implemented by this pipeline and remains a separate terrain feature decision.
