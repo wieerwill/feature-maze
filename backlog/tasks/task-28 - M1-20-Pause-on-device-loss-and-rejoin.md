@@ -1,9 +1,11 @@
 ---
 id: TASK-28
 title: M1-20 - Pause on device loss and rejoin
-status: To Do
-assignee: []
+status: Done
+assignee:
+  - '@codex'
 created_date: '2026-12-11T22:10:29Z'
+updated_date: '2026-12-12T10:06:37Z'
 labels:
   - seed-M1-20
   - priority-P0
@@ -19,6 +21,13 @@ dependencies:
   - TASK-10
 documentation:
   - requirements.md
+  - README.md
+modified_files:
+  - src/input/lobby.rs
+  - src/input/pause.rs
+  - src/input/mod.rs
+  - src/input/movement.rs
+  - src/input/mapping.rs
   - README.md
 priority: high
 type: task
@@ -53,8 +62,28 @@ Boundary: Implement only the steps above. Referenced requirements may be complet
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Unplug while moving/casting pauses.
-- [ ] #2 no silent reassignment.
-- [ ] #3 resume without stale input.
-- [ ] #4 timers frozen.
+- [x] #1 Unplug while moving/casting pauses.
+- [x] #2 no silent reassignment.
+- [x] #3 resume without stale input.
+- [x] #4 timers frozen.
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Add explicit gamepad unbind and same-slot rejoin operations to LobbyAssignments without changing device-to-player identity.
+2. Handle disconnect and Escape by clearing pending intents/actions, pausing gameplay time, and showing a pause overlay; require an explicit South-button rejoin, neutral controls, then Space/Escape to resume.
+3. Test disconnect state, stable slot assignment, neutral resume gating, and paused virtual time; run the full required Nix verification sequence. Record physical reconnect testing as a hardware limitation if unavailable.
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Implemented GamepadConnectionEvent handling, explicit same-slot South-button rejoin, neutral-control resume confirmation, Escape/Space pause flow, pause overlay, stale movement/action clearing, and Time<Virtual> pause/resume. Simulated disconnect while movement and cast intents were pending; verified transition to Paused, cleared inputs, blocked gate, stable slot rejoin, neutral resume conditions, and paused virtual time. Physical unplug/reconnect has not been exercised on a controller in this environment. Full Nix verification passed: cargo fmt --all; cargo check --locked; cargo clippy --workspace --all-targets --all-features -- -D warnings; cargo test --workspace --locked (51 passed); just context; git diff --check.
+<!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Added gameplay pause on bound gamepad disconnect or Escape, clears stale input/actions, freezes virtual time, and displays a pause overlay. Rejoining requires a South press and restores the vacant player slot only; all bound controls must be neutral and the player must press Space to resume. Simulated disconnect, slot, neutral gate, and time tests pass. Full required Nix checks pass with 51 tests. Physical unplug/reconnect remains unverified pending available hardware.
+<!-- SECTION:FINAL_SUMMARY:END -->

@@ -1,9 +1,11 @@
 ---
 id: TASK-27
 title: M1-19 - Enforce joint movement separation
-status: To Do
-assignee: []
+status: Done
+assignee:
+  - '@codex'
 created_date: '2026-12-11T22:10:26Z'
+updated_date: '2026-12-12T09:55:50Z'
 labels:
   - seed-M1-19
   - priority-P0
@@ -17,6 +19,9 @@ dependencies:
 documentation:
   - requirements.md
   - README.md
+modified_files:
+  - src/player/mod.rs
+  - src/camera.rs
 priority: high
 type: task
 ordinal: 26000
@@ -49,7 +54,27 @@ Boundary: Implement only the steps above. Referenced requirements may be complet
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Simultaneous outward movement never hides either player.
-- [ ] #2 reunion and backtracking possible.
-- [ ] #3 no drag or teleport.
+- [x] #1 Simultaneous outward movement never hides either player.
+- [x] #2 reunion and backtracking possible.
+- [x] #3 no drag or teleport.
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Reuse camera feasibility constraints in paired movement and, only when a proposed step would make both players unframeable, remove the outward vertical portion of movement while preserving inward and horizontal motion.
+2. Re-run static/world collision and player collision resolution after applying the visibility constraint; let the existing camera phase follow the accepted positions.
+3. Add tests for simultaneous outward movement, reunion/backtracking, wall interaction, and no teleporting; run the full required Nix verification sequence.
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Paired movement now checks camera feasibility on each collision-resolved substep. When needed, a bounded search clips only outward vertical motion to the greatest frameable amount; horizontal/inward motion is retained, and wall, world-bound, and player collision resolution runs again after constraint. Tests cover simultaneous outward travel at the maximum margin-based separation, inward reunion, wall collision after constraint, and bounded displacement. Full Nix verification passed: cargo fmt --all; cargo check --locked; cargo clippy --workspace --all-targets --all-features -- -D warnings; cargo test --workspace --locked (46 passed); just context; git diff --check.
+<!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Joint movement now clips only outward vertical movement when needed to preserve camera feasibility, while retaining horizontal and inward movement. It rechecks static and player collisions after clipping. Tests cover max separation, reunion, wall interaction, and no teleporting; the full required Nix sequence passed with 46 tests.
+<!-- SECTION:FINAL_SUMMARY:END -->

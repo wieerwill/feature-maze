@@ -1,9 +1,11 @@
 ---
 id: TASK-17
 title: M1-09 - Implement semantic action edges
-status: To Do
-assignee: []
+status: Done
+assignee:
+  - '@codex'
 created_date: '2026-12-11T22:10:02Z'
+updated_date: '2026-12-12T08:00:40Z'
 labels:
   - seed-M1-09
   - priority-P0
@@ -16,6 +18,10 @@ dependencies:
   - TASK-15
 documentation:
   - requirements.md
+  - README.md
+modified_files:
+  - src/input/actions.rs
+  - src/input/mod.rs
   - README.md
 priority: high
 type: task
@@ -49,7 +55,25 @@ Boundary: Implement only the steps above. Referenced requirements may be complet
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Held button does not auto-fire or repeat interact.
-- [ ] #2 no partner routing.
-- [ ] #3 both actions independent.
+- [x] #1 Held button does not auto-fire or repeat interact.
+- [x] #2 no partner routing.
+- [x] #3 both actions independent.
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Add semantic Cast and Interact edges sampled from each bound keyboard or gamepad using the documented defaults.\n2. Buffer fresh edges until gameplay consumes them once, independent of render-frame/fixed-tick timing; use just-pressed semantics to prevent hold-repeat.\n3. Test press/hold/release, independent action categories and player routing, and one-time consumption across ticks, then run required Nix checks.
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Verification: all three acceptance criteria have automated evidence. Tests exercise press, held state, release/repress, simultaneous independent Cast and Interact edges, player-specific routing, buffered availability, and empty subsequent consumption. Required Nix formatting, check, clippy with -D warnings, workspace tests (22 passed), context refresh, and diff check passed. Physical keyboard/gamepad presses were not tested on hardware.
+<!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Added per-player Cast and Interact semantic edges from bound keyboard and gamepad devices using the documented defaults. Only just-pressed input creates edges; the buffer preserves them until drained once and clears pending edges on leaving Playing. Tests cover hold/release, independent actions, routing, and one-time consumption. README documents defaults. All 22 workspace tests and required Nix checks passed; physical device presses remain unverified.
+<!-- SECTION:FINAL_SUMMARY:END -->

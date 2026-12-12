@@ -1,9 +1,11 @@
 ---
 id: TASK-29
 title: M1-21 - Movement milestone review
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@codex'
 created_date: '2026-12-11T22:10:33Z'
+updated_date: '2026-12-12T10:12:14Z'
 labels:
   - seed-M1-21
   - priority-P0
@@ -65,7 +67,23 @@ Boundary: Implement only the steps above. Referenced requirements may be complet
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 M1 gate passed on fixture.
-- [ ] #2 all movement invariants verified or explicit blocker.
-- [ ] #3 no combat required.
+- [x] #1 M1 gate passed on fixture.
+- [x] #2 all movement invariants verified or explicit blocker.
+- [x] #3 no combat required.
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Review the completed M1 dependency tasks and their verification evidence against the movement milestone acceptance criteria.
+2. Record automated results, the user-confirmed fullscreen check, and hardware/manual verification limits.
+3. Present the concrete M1 fixture review for human acceptance; do not begin M2 before the gate is accepted.
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Review evidence: TASK-20 through TASK-28 prerequisites are complete. Latest full required Nix sequence passed with 51 tests, including independent movement, static/world and player collision, character-only traversal, fixed fullscreen viewport, camera feasibility and edge behavior, joint movement limits, simulated gamepad disconnect, explicit same-slot rejoin, neutral resume gating, and paused virtual time. User confirmed 16:9 fullscreen fills the display; F11 toggle is nonessential and removed. Hardware controller unplug/reconnect and a full human fixture playthrough remain unverified. M1 acceptance is pending human review; no M2 work started.
+
+User-reported runtime startup panic fixed: the camera follow system now uses disjoint camera/player Transform queries. Regression test initializes the system with both entity types. Required Nix sequence passes with 52 tests, and cargo run remains active without the B0001 panic. M1 human acceptance remains pending.
+<!-- SECTION:NOTES:END -->

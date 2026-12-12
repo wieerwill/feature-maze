@@ -101,16 +101,13 @@ Camera reference: for viewport height H, player center y, half-height r and marg
 | L-09 | P0/D | One coordinate conversion boundary from Tiled Y-down to Bevy Y-up; no double conversion. | Compare known fixture object positions and map edges. |
 | L-10 | P0/D | Agent may create tiny disposable integration fixture and schema documentation; never overwrite human production maps. | Inspect diffs. |
 
-### Proposed Tiled schema v1 (verify against pinned plugin)
+### Tiled authoring schema v1 (verified with the pinned plugin)
 
-| Layer | Classes / properties |
-|---|---|
-| Ground, Decoration | Visual only |
-| Collision | Solid rectangles or documented solid tile layer |
-| Traversal | WitchOnly, DruidOnly |
-| Gameplay | Spawn (`character`: witch/druid; exactly one each), Barrier (`color`: red/blue), Trap (`feature_id`), Checkpoint (`feature_id`, interaction area, later safe paired respawn markers), Goal (one rectangle) |
+Production levels are finite orthogonal TMX maps, 32 tiles wide with variable height. Tiles are 32x32 Tiled pixels (32 Bevy world units under current `GameTuning` defaults). Use local TSX/PNG files and grid-aligned, unrotated gameplay rectangles. Layer names and object classes, including property values and shapes, are specified in the [Tiled authoring contract in README.md](README.md#tiled-authoring-contract-v1).
 
-Use stable object IDs scoped by level, typed feature registry and level preset registry. No arbitrary scripts in map properties. Destroyed barriers disappear visually and cease blocking. Structural validation does not prove puzzle solvability; human playtesting is mandatory.
+Maps live at `assets/levels/<level_name>.tmx` and have map properties `level_id` (positive stable integer) and `initial_preset_id` (nonempty string). TSX files and images live under `assets/tilesets/` and use relative paths. `initial_preset_id` references the level-preset registry. Trap and checkpoint `feature_id` properties reference the typed feature registry. Numeric Tiled object IDs are unique within a map, are not manually changed or reused, and are scoped by `level_id` at runtime. The pinned `bevy_ecs_tiled` converts Tiled's top-left, Y-down map/object positions to Bevy world coordinates once; game systems do not flip Y again.
+
+No arbitrary scripts in map properties. Destroyed barriers disappear visually and cease blocking. Structural validation does not prove puzzle solvability; human playtesting is mandatory. The disposable fixture is for editor and loader setup only and is not a production map.
 
 ## 8. Checkpoints, death and progression
 

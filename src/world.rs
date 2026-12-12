@@ -1,6 +1,9 @@
 use bevy::prelude::*;
 use bevy_ecs_tiled::prelude::*;
 
+pub mod level;
+pub mod lifecycle;
+
 pub struct WorldPlugin;
 
 #[derive(Component, Reflect, Default, Debug)]
@@ -18,12 +21,12 @@ impl Plugin for WorldPlugin {
 
         app.register_type::<FixtureMarker>()
             .add_plugins(tiled_plugin)
+            .add_plugins(lifecycle::LevelLifecyclePlugin)
             .add_systems(Startup, load_fixture);
     }
 }
 
 fn load_fixture(mut commands: Commands, asset_server: Res<AssetServer>) {
-    commands.spawn(Camera2d);
     commands
         .spawn((
             Name::new("Starter Tiled fixture"),

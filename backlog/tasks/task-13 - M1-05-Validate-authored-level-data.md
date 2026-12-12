@@ -1,9 +1,11 @@
 ---
 id: TASK-13
 title: M1-05 - Validate authored level data
-status: To Do
-assignee: []
+status: Done
+assignee:
+  - '@codex'
 created_date: '2026-12-11T22:09:52Z'
+updated_date: '2026-12-12T07:39:49Z'
 labels:
   - seed-M1-05
   - priority-P0
@@ -16,6 +18,14 @@ dependencies:
 documentation:
   - requirements.md
   - README.md
+modified_files:
+  - src/world/level.rs
+  - assets/fixtures/level-schema.tmx
+  - assets/fixtures/level-schema.tsx
+  - assets/fixtures/invalid/duplicate-spawn.tmx
+  - assets/fixtures/invalid/unknown-feature.tmx
+  - assets/fixtures/invalid/invalid-bounds.tmx
+  - assets/fixtures/invalid/missing-asset.tmx
 priority: high
 type: task
 ordinal: 12000
@@ -45,7 +55,27 @@ Boundary: Implement only the steps above. Referenced requirements may be complet
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Malformed maps fail before Playing.
-- [ ] #2 valid fixture accepted.
-- [ ] #3 diagnostics actionable.
+- [x] #1 Malformed maps fail before Playing.
+- [x] #2 valid fixture accepted.
+- [x] #3 diagnostics actionable.
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Enforce the documented finite 32-column, 32-pixel Tiled schema and actionable map/object diagnostics during parsing.
+2. Validate stable IDs, spawn/respawn counts, bounds, geometry, feature and preset references, and goal capacity before exposing a validated level.
+3. Add disposable valid/invalid TMX fixtures and focused tests, then run the required Nix verification sequence.
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Verification: cargo fmt, cargo check, clippy with -D warnings, workspace tests (11 passed), just context, and git diff --check all passed in Nix. The valid fixture passes; duplicate spawn, unknown feature, invalid bounds, and missing external tileset fixtures return actionable errors containing map path and object ID. Runtime Loading-to-Playing integration belongs to TASK-14; its loader must call load_validated before declaring readiness.
+<!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Added schema validation and a validated load preflight for finite 32-column, 32-pixel Tiled maps, expected layers and properties, stable IDs, bounds, spawn/respawn geometry and pairing, registry references, trigger areas, and goal capacity. Added one valid and four malformed fixtures. All 11 workspace tests and required Nix checks passed. TASK-14 must wire load_validated into runtime readiness before Loading-to-Playing.
+<!-- SECTION:FINAL_SUMMARY:END -->

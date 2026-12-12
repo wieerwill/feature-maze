@@ -1,0 +1,845 @@
+use std::{
+    collections::{HashMap, HashSet},
+    path::Path,
+};
+
+use bevy::prelude::{Resource, UVec2, Vec2};
+use bevy_ecs_tiled::{
+    prelude::{TilemapAnchor, TilemapGridSize, TilemapSize, TilemapTileSize, TilemapType},
+    tiled::{self, ObjectShape, Orientation, PropertyValue},
+};
+
+use crate::model::{AbilityKind, CharacterKind, LevelId, StableObjectId};
+
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+pub struct FeatureId(String);
+
+impl FeatureId {
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+pub struct PresetId(String);
+
+impl PresetId {
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WorldRect {
+    pub min: Vec2,
+    pub max: Vec2,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TraversalRect {
+    pub allowed_character: CharacterKind,
+    pub bounds: WorldRect,
+}
+
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct CollisionGeometry {
+    pub bounds: Option<WorldRect>,
+    pub solids: Vec<WorldRect>,
+    pub traversals: Vec<TraversalRect>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum LevelObject {
+    Spawn {
+        id: StableObjectId,
+        character: CharacterKind,
+        position: Vec2,
+    },
+    Solid {
+        id: StableObjectId,
+        bounds: WorldRect,
+    },
+    Traversal {
+        id: StableObjectId,
+        character: CharacterKind,
+        bounds: WorldRect,
+    },
+    Barrier {
+        id: StableObjectId,
+        color: AbilityKind,
+        bounds: WorldRect,
+    },
+    Trap {
+        id: StableObjectId,
+        feature_id: FeatureId,
+        bounds: WorldRect,
+    },
+    Checkpoint {
+        id: StableObjectId,
+        feature_id: FeatureId,
+        bounds: WorldRect,
+    },
+    Respawn {
+        id: StableObjectId,
+        checkpoint_id: u32,
+        character: CharacterKind,
+        position: Vec2,
+    },
+    Goal {
+        id: StableObjectId,
+        bounds: WorldRect,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct LevelDefinition {
+    pub source: String,
+    pub id: LevelId,
+    pub size_tiles: UVec2,
+    pub tile_size_pixels: UVec2,
+    pub initial_preset: PresetId,
+    pub objects: Vec<LevelObject>,
+}
+
+impl LevelDefinition {
+    pub fn collision_geometry(&self) -> CollisionGeometry {
+        let world_size = Vec2::new(
+            self.size_tiles.x as f32 * self.tile_size_pixels.x as f32,
+            self.size_tiles.y as f32 * self.tile_size_pixels.y as f32,
+        );
+        CollisionGeometry {
+            bounds: Some(WorldRect {
+                min: -world_size / 2.0,
+                max: world_size / 2.0,
+            }),
+            solids: self
+                .objects
+                .iter()
+                .filter_map(|object| match object {
+                    LevelObject::Solid { bounds, .. } => Some(*bounds),
+                    _ => None,
+                })
+                .collect(),
+            traversals: self
+                .objects
+                .iter()
+                .filter_map(|object| match object {
+                    LevelObject::Traversal {
+                        character, bounds, ..
+                    } => Some(TraversalRect {
+                        allowed_character: *character,
+                        bounds: *bounds,
+                    }),
+                    _ => None,
+                })
+                .collect(),
+        }
+    }
+
+    pub fn load(path: impl AsRef<Path>) -> Result<Self, String> {
+        let path = path.as_ref();
+        if path.is_absolute() {
+            return Err(format!("level path must be relative: {}", path.display()));
+        }
+
+        let mut loader = tiled::Loader::new();
+        let map = loader
+            .load_tmx_map(path)
+            .map_err(|error| format!("{}: {error}", path.display()))?;
+        Self::from_tiled_map(&map)
+    }
+
+    pub fn load_validated(
+        path: impl AsRef<Path>,
+        feature_ids: &[&str],
+        preset_ids: &[&str],
+    ) -> Result<Self, String> {
+        let level = Self::load(path)?;
+        level.validate(feature_ids, preset_ids)?;
+        Ok(level)
+    }
+
+    pub fn validate(&self, feature_ids: &[&str], preset_ids: &[&str]) -> Result<(), String> {
+        let fail = |message: &str| format!("{}: {message}", self.source);
+        if self.size_tiles.x != 32 || self.size_tiles.y == 0 {
+            return Err(fail(
+                "map must be finite, 32 tiles wide, and have positive height",
+            ));
+        }
+        if self.tile_size_pixels != UVec2::splat(32) {
+            return Err(fail("tile size must be 32 by 32 pixels"));
+        }
+
+        let world_width = self.size_tiles.x as f32 * 32.0;
+        let world_height = self.size_tiles.y as f32 * 32.0;
+        let map_min = Vec2::new(-world_width / 2.0, -world_height / 2.0);
+        let map_max = -map_min;
+        let features: HashSet<_> = feature_ids.iter().copied().collect();
+        let mut ids = HashSet::new();
+        let mut spawns = HashSet::new();
+        let mut respawns: HashMap<u32, HashSet<CharacterKind>> = HashMap::new();
+        let mut duplicate_respawns = HashSet::new();
+        let mut checkpoints = HashSet::new();
+        let mut goal_count = 0;
+
+        for object in &self.objects {
+            let id = object.id().object();
+            let context = format!("{} object {id}", self.source);
+            if id == 0 || !ids.insert(id) {
+                return Err(format!("{context}: object ID must be nonzero and unique"));
+            }
+            match object {
+                LevelObject::Spawn {
+                    character,
+                    position,
+                    ..
+                } => {
+                    if !spawns.insert(*character) {
+                        return Err(format!(
+                            "{context}: duplicate {} spawn",
+                            character_name(*character)
+                        ));
+                    }
+                    if !tile_center(*position, map_min) {
+                        return Err(format!("{context}: spawn must be at a tile center"));
+                    }
+                    if !safe_player_position(*position, map_min, map_max, &self.objects) {
+                        return Err(format!(
+                            "{context}: spawn body is outside bounds or overlaps a solid object"
+                        ));
+                    }
+                }
+                LevelObject::Solid { bounds, .. }
+                | LevelObject::Traversal { bounds, .. }
+                | LevelObject::Barrier { bounds, .. }
+                | LevelObject::Trap { bounds, .. }
+                | LevelObject::Checkpoint { bounds, .. }
+                | LevelObject::Goal { bounds, .. } => {
+                    if bounds.min.x < map_min.x
+                        || bounds.min.y < map_min.y
+                        || bounds.max.x > map_max.x
+                        || bounds.max.y > map_max.y
+                    {
+                        return Err(format!("{context}: rectangle is outside map bounds"));
+                    }
+                    let size = bounds.max - bounds.min;
+                    if size.x <= 0.0 || size.y <= 0.0 {
+                        return Err(format!("{context}: rectangle must have nonzero area"));
+                    }
+                    if !grid_aligned(bounds.min.x - map_min.x)
+                        || !grid_aligned(bounds.min.y - map_min.y)
+                        || !grid_aligned(size.x)
+                        || !grid_aligned(size.y)
+                    {
+                        return Err(format!(
+                            "{context}: rectangle must align to the 32-pixel tile grid"
+                        ));
+                    }
+                    match object {
+                        LevelObject::Trap { feature_id, .. }
+                        | LevelObject::Checkpoint { feature_id, .. } => {
+                            if !features.contains(feature_id.as_str()) {
+                                return Err(format!(
+                                    "{context}: unknown feature_id '{}'",
+                                    feature_id.as_str()
+                                ));
+                            }
+                            if matches!(object, LevelObject::Checkpoint { .. }) {
+                                checkpoints.insert(id);
+                            }
+                        }
+                        LevelObject::Goal { .. } => {
+                            goal_count += 1;
+                            if size.x < 64.0 || size.y < 32.0 {
+                                return Err(format!(
+                                    "{context}: goal must fit both player bodies (at least 64 by 32 world units)"
+                                ));
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                LevelObject::Respawn {
+                    checkpoint_id,
+                    character,
+                    position,
+                    ..
+                } => {
+                    if !tile_center(*position, map_min) {
+                        return Err(format!("{context}: respawn must be at a tile center"));
+                    }
+                    if !safe_player_position(*position, map_min, map_max, &self.objects) {
+                        return Err(format!(
+                            "{context}: respawn body is outside bounds or overlaps a solid object"
+                        ));
+                    }
+                    if !respawns
+                        .entry(*checkpoint_id)
+                        .or_default()
+                        .insert(*character)
+                    {
+                        duplicate_respawns.insert(*checkpoint_id);
+                    }
+                }
+            }
+        }
+
+        if spawns != HashSet::from([CharacterKind::Witch, CharacterKind::Druid]) {
+            return Err(fail(
+                "Gameplay must contain exactly one Witch and one Druid spawn",
+            ));
+        }
+        if goal_count != 1 {
+            return Err(fail("map must contain exactly one goal"));
+        }
+        if !preset_ids.contains(&self.initial_preset.as_str()) {
+            return Err(fail(&format!(
+                "unknown initial_preset_id '{}'",
+                self.initial_preset.as_str()
+            )));
+        }
+        for checkpoint_id in checkpoints {
+            if duplicate_respawns.contains(&checkpoint_id)
+                || respawns.get(&checkpoint_id)
+                    != Some(&HashSet::from([CharacterKind::Witch, CharacterKind::Druid]))
+            {
+                return Err(format!(
+                    "{} object {checkpoint_id}: checkpoint requires one Witch and one Druid respawn",
+                    self.source
+                ));
+            }
+        }
+        for checkpoint_id in respawns.keys() {
+            if !self.objects.iter().any(|object| matches!(object, LevelObject::Checkpoint { id, .. } if id.object() == *checkpoint_id)) {
+                return Err(format!("{} object {checkpoint_id}: respawn references an unknown checkpoint", self.source));
+            }
+        }
+        Ok(())
+    }
+
+    fn from_tiled_map(map: &tiled::Map) -> Result<Self, String> {
+        if map.orientation != Orientation::Orthogonal {
+            return Err(format!(
+                "{}: expected an orthogonal map",
+                map.source.display()
+            ));
+        }
+        if map.infinite() {
+            return Err(format!(
+                "{}: infinite maps are not supported",
+                map.source.display()
+            ));
+        }
+        if map.width != 32 || map.height == 0 {
+            return Err(format!(
+                "{}: map must be finite, 32 tiles wide, and have positive height",
+                map.source.display()
+            ));
+        }
+        if map.tile_width != 32 || map.tile_height != 32 {
+            return Err(format!(
+                "{}: tile size must be 32 by 32 pixels",
+                map.source.display()
+            ));
+        }
+        if let Some(name) = map
+            .properties
+            .keys()
+            .find(|name| !["level_id", "initial_preset_id"].contains(&name.as_str()))
+        {
+            return Err(format!(
+                "{}: unknown map property '{name}'",
+                map.source.display()
+            ));
+        }
+
+        let id = match map.properties.get("level_id") {
+            Some(PropertyValue::IntValue(id)) if *id > 0 => LevelId::new(*id as u32),
+            _ => {
+                return Err(format!(
+                    "{}: level_id must be a positive integer",
+                    map.source.display()
+                ));
+            }
+        };
+        let initial_preset = string_property(
+            &map.properties,
+            "initial_preset_id",
+            &map.source.display().to_string(),
+        )
+        .map(PresetId)?;
+
+        let mut objects = Vec::new();
+        let mut layer_names = HashSet::new();
+        for layer in map.layers() {
+            if layer.offset_x != 0.0 || layer.offset_y != 0.0 {
+                return Err(format!(
+                    "{} layer '{}': layer offsets are not supported",
+                    map.source.display(),
+                    layer.name
+                ));
+            }
+            let expected = match layer.name.as_str() {
+                "Ground" | "Decoration" => "tile",
+                "Collision" | "Traversal" | "Gameplay" => "object",
+                _ => {
+                    return Err(format!(
+                        "{}: unknown layer '{}'",
+                        map.source.display(),
+                        layer.name
+                    ));
+                }
+            };
+            if !layer_names.insert(layer.name.to_string()) {
+                return Err(format!(
+                    "{}: duplicate layer '{}'",
+                    map.source.display(),
+                    layer.name
+                ));
+            }
+            if (expected == "tile" && layer.as_tile_layer().is_none())
+                || (expected == "object" && layer.as_object_layer().is_none())
+            {
+                return Err(format!(
+                    "{} layer '{}': expected {expected} layer",
+                    map.source.display(),
+                    layer.name
+                ));
+            }
+            let Some(object_layer) = layer.as_object_layer() else {
+                continue;
+            };
+            let layer_offset = Vec2::new(layer.offset_x, layer.offset_y);
+            for object in object_layer.objects() {
+                let id = StableObjectId::new(id, object.id());
+                let context = format!("{} object {}", map.source.display(), object.id());
+                let allowed_properties: &[&str] =
+                    match (layer.name.as_str(), object.user_type.as_str()) {
+                        ("Collision", "Solid")
+                        | ("Traversal", "WitchOnly" | "DruidOnly")
+                        | ("Gameplay", "Goal") => &[],
+                        ("Gameplay", "Spawn") => &["character"],
+                        ("Gameplay", "Barrier") => &["color"],
+                        ("Gameplay", "Trap" | "Checkpoint") => &["feature_id"],
+                        ("Gameplay", "Respawn") => &["checkpoint_id", "character"],
+                        (layer, class) => {
+                            return Err(format!("{context}: unsupported class {class} on {layer}"));
+                        }
+                    };
+                if let Some(name) = object
+                    .properties
+                    .keys()
+                    .find(|name| !allowed_properties.contains(&name.as_str()))
+                {
+                    return Err(format!("{context}: unknown property '{name}'"));
+                }
+                if object.rotation != 0.0 {
+                    return Err(format!("{context}: rotated objects are not supported"));
+                }
+
+                let tiled_position = Vec2::new(object.x, object.y) + layer_offset;
+                match (layer.name.as_str(), object.user_type.as_str()) {
+                    ("Collision", "Solid") => objects.push(LevelObject::Solid {
+                        id,
+                        bounds: rectangle_bounds(map, tiled_position, &object.shape, &context)?,
+                    }),
+                    ("Traversal", "WitchOnly") => objects.push(LevelObject::Traversal {
+                        id,
+                        character: CharacterKind::Witch,
+                        bounds: rectangle_bounds(map, tiled_position, &object.shape, &context)?,
+                    }),
+                    ("Traversal", "DruidOnly") => objects.push(LevelObject::Traversal {
+                        id,
+                        character: CharacterKind::Druid,
+                        bounds: rectangle_bounds(map, tiled_position, &object.shape, &context)?,
+                    }),
+                    ("Gameplay", "Spawn") => objects.push(LevelObject::Spawn {
+                        id,
+                        character: character_property(&object.properties, &context)?,
+                        position: point_position(map, tiled_position, &object.shape, &context)?,
+                    }),
+                    ("Gameplay", "Barrier") => objects.push(LevelObject::Barrier {
+                        id,
+                        color: ability_property(&object.properties, &context)?,
+                        bounds: rectangle_bounds(map, tiled_position, &object.shape, &context)?,
+                    }),
+                    ("Gameplay", "Trap") => objects.push(LevelObject::Trap {
+                        id,
+                        feature_id: feature_property(&object.properties, &context)?,
+                        bounds: rectangle_bounds(map, tiled_position, &object.shape, &context)?,
+                    }),
+                    ("Gameplay", "Checkpoint") => objects.push(LevelObject::Checkpoint {
+                        id,
+                        feature_id: feature_property(&object.properties, &context)?,
+                        bounds: rectangle_bounds(map, tiled_position, &object.shape, &context)?,
+                    }),
+                    ("Gameplay", "Respawn") => objects.push(LevelObject::Respawn {
+                        id,
+                        checkpoint_id: integer_property(
+                            &object.properties,
+                            "checkpoint_id",
+                            &context,
+                        )?,
+                        character: character_property(&object.properties, &context)?,
+                        position: point_position(map, tiled_position, &object.shape, &context)?,
+                    }),
+                    ("Gameplay", "Goal") => objects.push(LevelObject::Goal {
+                        id,
+                        bounds: rectangle_bounds(map, tiled_position, &object.shape, &context)?,
+                    }),
+                    (layer, class) => {
+                        return Err(format!("{context}: unsupported class {class} on {layer}"));
+                    }
+                }
+            }
+        }
+
+        for required in ["Ground", "Decoration", "Collision", "Traversal", "Gameplay"] {
+            if !layer_names.contains(required) {
+                return Err(format!(
+                    "{}: missing required layer '{required}'",
+                    map.source.display()
+                ));
+            }
+        }
+
+        Ok(Self {
+            source: map.source.display().to_string(),
+            id,
+            size_tiles: UVec2::new(map.width, map.height),
+            tile_size_pixels: UVec2::new(map.tile_width, map.tile_height),
+            initial_preset,
+            objects,
+        })
+    }
+}
+
+impl LevelObject {
+    fn id(&self) -> StableObjectId {
+        match self {
+            Self::Spawn { id, .. }
+            | Self::Solid { id, .. }
+            | Self::Traversal { id, .. }
+            | Self::Barrier { id, .. }
+            | Self::Trap { id, .. }
+            | Self::Checkpoint { id, .. }
+            | Self::Respawn { id, .. }
+            | Self::Goal { id, .. } => *id,
+        }
+    }
+}
+
+fn character_name(character: CharacterKind) -> &'static str {
+    match character {
+        CharacterKind::Witch => "Witch",
+        CharacterKind::Druid => "Druid",
+    }
+}
+
+fn grid_aligned(value: f32) -> bool {
+    (value / 32.0 - (value / 32.0).round()).abs() < 0.001
+}
+
+fn tile_center(position: Vec2, map_min: Vec2) -> bool {
+    let local = position - map_min;
+    ((local.x / 32.0 - 0.5).fract().abs() < 0.001 || (local.x / 32.0 - 0.5).fract().abs() > 0.999)
+        && ((local.y / 32.0 - 0.5).fract().abs() < 0.001
+            || (local.y / 32.0 - 0.5).fract().abs() > 0.999)
+}
+
+fn safe_player_position(
+    position: Vec2,
+    map_min: Vec2,
+    map_max: Vec2,
+    objects: &[LevelObject],
+) -> bool {
+    let half_body = Vec2::splat(16.0);
+    let body = WorldRect {
+        min: position - half_body,
+        max: position + half_body,
+    };
+    body.min.x >= map_min.x
+        && body.min.y >= map_min.y
+        && body.max.x <= map_max.x
+        && body.max.y <= map_max.y
+        && !objects.iter().any(|object| {
+            matches!(object, LevelObject::Solid { bounds, .. }
+            if body.min.x < bounds.max.x && body.max.x > bounds.min.x
+                && body.min.y < bounds.max.y && body.max.y > bounds.min.y)
+        })
+}
+
+#[derive(Debug, Resource, Default)]
+pub struct LevelRegistry {
+    levels: HashMap<LevelId, LevelDefinition>,
+}
+
+impl LevelRegistry {
+    pub fn load(paths: impl IntoIterator<Item = impl AsRef<Path>>) -> Result<Self, String> {
+        let mut levels = HashMap::new();
+        for path in paths {
+            let definition = LevelDefinition::load(path)?;
+            let id = definition.id;
+            if levels.insert(id, definition).is_some() {
+                return Err(format!("duplicate level_id {} in level registry", id.get()));
+            }
+        }
+        Ok(Self { levels })
+    }
+
+    pub fn get(&self, id: LevelId) -> Option<&LevelDefinition> {
+        self.levels.get(&id)
+    }
+}
+
+pub fn centered_world_position(map: &tiled::Map, tiled_position: Vec2) -> Vec2 {
+    let map_height = map.height as f32 * map.tile_height as f32;
+    let tile_size = TilemapTileSize::new(map.tile_width as f32, map.tile_height as f32);
+    let grid_size = TilemapGridSize::new(map.tile_width as f32, map.tile_height as f32);
+    let map_size = TilemapSize::new(map.width, map.height);
+    let map_type = TilemapType::Square;
+    let mut offset = TilemapAnchor::Center.as_offset(&map_size, &grid_size, &tile_size, &map_type);
+    offset.x -= tile_size.x / 2.0;
+    offset.y -= tile_size.y / 2.0;
+    offset + Vec2::new(tiled_position.x, map_height - tiled_position.y)
+}
+
+fn rectangle_bounds(
+    map: &tiled::Map,
+    tiled_position: Vec2,
+    shape: &ObjectShape,
+    context: &str,
+) -> Result<WorldRect, String> {
+    let ObjectShape::Rect { width, height } = shape else {
+        return Err(format!("{context}: expected a rectangle"));
+    };
+    let top_left = centered_world_position(map, tiled_position);
+    Ok(WorldRect {
+        min: top_left + Vec2::new(0.0, -*height),
+        max: top_left + Vec2::new(*width, 0.0),
+    })
+}
+
+fn point_position(
+    map: &tiled::Map,
+    tiled_position: Vec2,
+    shape: &ObjectShape,
+    context: &str,
+) -> Result<Vec2, String> {
+    if !matches!(shape, ObjectShape::Point(..)) {
+        return Err(format!("{context}: expected a point marker"));
+    }
+    Ok(centered_world_position(map, tiled_position))
+}
+
+fn string_property(
+    properties: &tiled::Properties,
+    name: &str,
+    context: &str,
+) -> Result<String, String> {
+    match properties.get(name) {
+        Some(PropertyValue::StringValue(value)) if !value.trim().is_empty() => Ok(value.clone()),
+        _ => Err(format!("{context}: {name} must be a nonempty string")),
+    }
+}
+
+fn integer_property(
+    properties: &tiled::Properties,
+    name: &str,
+    context: &str,
+) -> Result<u32, String> {
+    match properties.get(name) {
+        Some(PropertyValue::IntValue(value)) if *value > 0 => Ok(*value as u32),
+        _ => Err(format!("{context}: {name} must be a positive integer")),
+    }
+}
+
+fn feature_property(properties: &tiled::Properties, context: &str) -> Result<FeatureId, String> {
+    string_property(properties, "feature_id", context).map(FeatureId)
+}
+
+fn character_property(
+    properties: &tiled::Properties,
+    context: &str,
+) -> Result<CharacterKind, String> {
+    match string_property(properties, "character", context)?.as_str() {
+        "witch" => Ok(CharacterKind::Witch),
+        "druid" => Ok(CharacterKind::Druid),
+        value => Err(format!("{context}: unsupported character {value}")),
+    }
+}
+
+fn ability_property(properties: &tiled::Properties, context: &str) -> Result<AbilityKind, String> {
+    match string_property(properties, "color", context)?.as_str() {
+        "red" => Ok(AbilityKind::RedFireball),
+        "blue" => Ok(AbilityKind::BlueFireball),
+        value => Err(format!("{context}: unsupported barrier color {value}")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bevy::prelude::Vec2;
+
+    use super::{LevelDefinition, LevelObject, LevelRegistry, WorldRect};
+    use crate::model::{AbilityKind, CharacterKind, LevelId};
+
+    #[test]
+    fn parses_level_properties_objects_and_registry_references() {
+        let path = "assets/fixtures/level-schema.tmx";
+        let level = LevelDefinition::load(path).expect("schema fixture should parse");
+
+        assert_eq!(level.id, LevelId::new(7));
+        assert_eq!(level.size_tiles, bevy::prelude::UVec2::new(32, 18));
+        assert_eq!(level.initial_preset.as_str(), "intro_default");
+        assert!(level.objects.iter().any(|object| matches!(
+            object,
+            LevelObject::Trap { feature_id, .. } if feature_id.as_str() == "invert_controls"
+        )));
+        assert!(level.objects.iter().any(|object| matches!(
+            object,
+            LevelObject::Checkpoint { feature_id, .. } if feature_id.as_str() == "swap_abilities"
+        )));
+        assert!(level.objects.iter().any(|object| matches!(
+            object,
+            LevelObject::Barrier {
+                color: AbilityKind::RedFireball,
+                ..
+            }
+        )));
+        assert!(level.objects.iter().any(|object| matches!(
+            object,
+            LevelObject::Traversal {
+                character: CharacterKind::Druid,
+                ..
+            }
+        )));
+        assert!(level.objects.iter().any(|object| matches!(
+            object,
+            LevelObject::Respawn {
+                checkpoint_id: 6,
+                character: CharacterKind::Witch,
+                ..
+            }
+        )));
+
+        let registry = LevelRegistry::load([path]).expect("level should enter registry");
+        assert!(registry.get(LevelId::new(7)).is_some());
+    }
+
+    #[test]
+    fn centered_conversion_matches_known_map_corners_and_spawns() {
+        let level = LevelDefinition::load("assets/fixtures/level-schema.tmx")
+            .expect("schema fixture should parse");
+
+        let witch_spawn = level.objects.iter().find_map(|object| match object {
+            LevelObject::Spawn {
+                character: CharacterKind::Witch,
+                position,
+                ..
+            } => Some(*position),
+            _ => None,
+        });
+        let druid_spawn = level.objects.iter().find_map(|object| match object {
+            LevelObject::Spawn {
+                character: CharacterKind::Druid,
+                position,
+                ..
+            } => Some(*position),
+            _ => None,
+        });
+
+        assert_eq!(witch_spawn, Some(Vec2::new(-464.0, 272.0)));
+        assert_eq!(druid_spawn, Some(Vec2::new(496.0, -272.0)));
+
+        let solid = level.objects.iter().find_map(|object| match object {
+            LevelObject::Solid { bounds, .. } => Some(*bounds),
+            _ => None,
+        });
+        let solid = solid.expect("fixture has a solid corner rectangle");
+        assert_eq!(solid.min, Vec2::new(-512.0, 256.0));
+        assert_eq!(solid.max, Vec2::new(-480.0, 288.0));
+    }
+
+    #[test]
+    fn collision_geometry_uses_centered_map_bounds_and_authored_solids() {
+        let level = LevelDefinition::load("assets/fixtures/level-schema.tmx")
+            .expect("schema fixture should parse");
+        let geometry = level.collision_geometry();
+
+        assert_eq!(
+            geometry.bounds,
+            Some(WorldRect {
+                min: Vec2::new(-512.0, -288.0),
+                max: Vec2::new(512.0, 288.0),
+            })
+        );
+        assert_eq!(geometry.solids.len(), 1);
+        assert_eq!(geometry.solids[0].min, Vec2::new(-512.0, 256.0));
+        assert_eq!(geometry.solids[0].max, Vec2::new(-480.0, 288.0));
+        assert_eq!(geometry.traversals.len(), 2);
+        assert!(
+            geometry
+                .traversals
+                .iter()
+                .any(|traversal| { traversal.allowed_character == CharacterKind::Witch })
+        );
+        assert!(
+            geometry
+                .traversals
+                .iter()
+                .any(|traversal| { traversal.allowed_character == CharacterKind::Druid })
+        );
+    }
+
+    #[test]
+    fn absolute_paths_are_rejected_and_registry_ids_do_not_overwrite() {
+        assert!(
+            LevelDefinition::load("/absolute/level.tmx")
+                .expect_err("absolute paths are not asset paths")
+                .contains("must be relative")
+        );
+        assert!(
+            LevelRegistry::load([
+                "assets/fixtures/level-schema.tmx",
+                "assets/fixtures/level-schema.tmx"
+            ])
+            .expect_err("duplicate IDs must not overwrite")
+            .contains("duplicate level_id 7")
+        );
+    }
+
+    #[test]
+    fn validated_fixture_and_negative_fixtures_report_actionable_errors() {
+        let features = ["invert_controls", "swap_abilities"];
+        let presets = ["intro_default"];
+        LevelDefinition::load_validated("assets/fixtures/level-schema.tmx", &features, &presets)
+            .expect("valid schema fixture should pass preflight");
+
+        let cases = [
+            ("duplicate-spawn", "object 12", "duplicate Witch spawn"),
+            (
+                "unknown-feature",
+                "object 5",
+                "unknown feature_id 'not_registered'",
+            ),
+            ("invalid-bounds", "object 8", "outside map bounds"),
+        ];
+        for (fixture, object, diagnostic) in cases {
+            let path = format!("assets/fixtures/invalid/{fixture}.tmx");
+            let error = LevelDefinition::load_validated(&path, &features, &presets)
+                .expect_err("invalid fixture must fail before it can become a level");
+            assert!(error.contains(&path), "{error}");
+            assert!(error.contains(object), "{error}");
+            assert!(error.contains(diagnostic), "{error}");
+        }
+
+        let error = LevelDefinition::load_validated(
+            "assets/fixtures/invalid/missing-asset.tmx",
+            &features,
+            &presets,
+        )
+        .expect_err("missing external tileset must fail to load");
+        assert!(error.contains("missing-asset.tmx"), "{error}");
+    }
+}
