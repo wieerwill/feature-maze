@@ -34,7 +34,7 @@ Multiple checkpoints per level; start is an implicit active checkpoint with thre
 
 Humans author production levels manually. The agent implements loading and validation and may maintain disposable fixtures; it must never generate or overwrite a production map. Use Tiled 1.12.2 and finite, orthogonal TMX maps. Production maps are 32 tiles wide and variable in height. Use 32x32 pixel tiles, matching the current `GameTuning` defaults of 32 world units per tile and a 32-tile viewport width. Changing those defaults requires updating and revalidating authored maps. Use grid-aligned rectangles with positive width and height; do not rotate gameplay objects or offset gameplay layers.
 
-The upstream demo asset folder has been removed. The game uses a 32px nearest-neighbor derivative of the Kenney CC0 tilesheet in `assets/tilesets/`; its upstream source and copied license are documented there. `assets/fixtures/level-scroll.tmx` is the default start level and the base for future map work. `level-schema.tmx` and its tileset remain only for parser tests. Production levels are still human-authored under `assets/levels/`.
+The upstream demo asset folder has been removed. The game uses a 32px nearest-neighbor derivative of the Kenney CC0 tilesheet in `assets/tilesets/`; its upstream source and copied license are documented there. `assets/fixtures/first-level.tmx` is the default start level and the base for future map work. `level-schema.tmx` and its tileset remain only for parser tests. Production levels are still human-authored under `assets/levels/`.
 
 Save maps under `assets/levels/<level_name>.tmx`, external tilesets under `assets/tilesets/<tileset_name>.tsx`, and images at relative paths from their TSX. TMX references TSX with a relative path such as `../tilesets/forest.tsx`; never use absolute paths. Save in TMX format, not JSON or a Tiled World file. Add map properties `level_id` (a positive, stable integer) and `initial_preset_id` (a nonempty `snake_case` string). `level_id` is the runtime `LevelId` and scopes all object IDs in that map.
 
@@ -61,7 +61,7 @@ Export and author workflow:
 Start Tiled from the repository root with `nix develop -c tiled`. From an active Nix shell, run `tiled`.
 
 1. Create or open a Tiled project rooted at `assets/`. The default level uses the co-op object classes and does not require importing reflected Bevy types.
-2. Use File > Open File in Project to open `fixtures/level-scroll.tmx` and inspect the Ground, Decoration, Collision, Traversal, and Gameplay layers, relative tileset path, object classes, and spawn points. This is the default start level and the map to build on. `level-schema.tmx` is only for parser tests.
+2. Use File > Open File in Project to open `fixtures/first-level.tmx` and inspect the Ground, Decoration, Collision, Traversal, and Gameplay layers, relative tileset path, object classes, and spawn points. This is the default start level and the map to build on. `level-schema.tmx` is only for parser tests.
 3. Create a finite orthogonal map with 32-pixel tiles, 32 columns, and the layer and object-class schema above. Add `level_id` and `initial_preset_id`, then save as `assets/levels/<level_name>.tmx`.
 4. Keep the TSX and its PNG under `assets/tilesets/` with relative paths. For class and property names, follow the table exactly; the game validates these values when loading a level. The loader reads Tiled properties directly, so reflected Bevy types are not needed for these gameplay object classes.
 
@@ -75,7 +75,7 @@ Use [demo_topdown](https://github.com/adrien-bon/bevy_ecs_tiled/tree/main/exampl
 
 ## Default gameplay map
 
-Run the app with `nix develop -c cargo run`. The lobby shows `level-scroll.tmx`, and the same map loads when both players join. Both start in the south. Walk north and confirm the shared camera scrolls with the players. The map is 32 tiles wide by 40 high, so it is taller than the 18-tile camera view. Use WASD for the Witch and arrow keys for the Druid. Test the visible solid blocks, red and blue character-only paths, map edges, head-on player collision, and camera separation limit. Press Escape to pause, Space to resume, or Escape again to quit the game. Check the fullscreen view at 16:9, 4:3, and ultrawide sizes; 16:9 fills the display while other ratios use centered letterboxing. Run `cargo test --workspace --locked` for the fixture parser, relative tileset, movement, collision, traversal, and camera checks.
+Run the app with `nix develop -c cargo run`. The lobby shows `first-level.tmx`, and the same map loads when both players join. Both start in the south. Walk north and confirm the shared camera scrolls with the players. The map is 32 tiles wide by 40 high, so it is taller than the 18-tile camera view. Use WASD for the Witch and arrow keys for the Druid. Test the visible solid blocks, red and blue character-only paths, map edges, head-on player collision, and camera separation limit. Press Escape to pause, Space to resume, or Escape again to quit the game. Check the fullscreen view at 16:9, 4:3, and ultrawide sizes; 16:9 fills the display while other ratios use centered letterboxing. Run `cargo test --workspace --locked` for the fixture parser, relative tileset, movement, collision, traversal, and camera checks.
 
 ## Background music
 
