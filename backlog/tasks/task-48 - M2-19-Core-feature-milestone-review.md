@@ -1,10 +1,10 @@
 ---
 id: TASK-48
 title: M2-19 - Core feature milestone review
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-11T22:11:20Z'
-updated_date: '2026-12-12T16:08:52Z'
+updated_date: '2026-12-12T17:48:17Z'
 labels:
   - seed-M2-19
   - priority-P0
@@ -84,4 +84,12 @@ Pending gate evidence: the interactive fixture walkthrough and visual/human revi
 Ran the fixture-focused lifecycle subset in the Nix shell: cargo test --workspace world::lifecycle::tests (5 passed, 0 failed). This confirms fixture validation, spawn/reset entity cleanup, and loading failure handling; it does not replace the required rendered gameplay walkthrough or human review.
 
 Added a headless end-to-end regression using the validated disposable level-schema fixture and production feature, checkpoint, slow-motion, ability, goal, HUD, debug, and lifecycle systems. It verifies simultaneous trap and checkpoint effects, swapped slots and movement, stale cast clearing and neutral gating, slow motion and reset timing, HUD ability/mana/movement text, wrong-color reflection and matching barrier removal, simultaneous goal completion, and two R-key resets restoring fixture state without duplicates. Final verification passed: cargo fmt --all, cargo check, cargo clippy --workspace --all-targets --all-features -- -D warnings, cargo test --workspace (132 passed), just context, and git diff --check. Initial test compilation and a Clippy argument-count issue were corrected before this passing run. Interactive visual review of the rendered ring and shared view remains pending; acceptance criteria remain unchecked.
+
+Human review: the user explicitly accepted TASK-48 and both subtasks as done and reviewed. M2 gate is closed; Milestone 3 is the next phase after upstream integration.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+The M2 core-feature gate was reviewed and accepted by the user after automated full-loop fixture coverage and the default-level trap walkthrough were added. All acceptance criteria are checked. The known startup monitor warning tradeoff is recorded in TASK-48.2. Milestone 3 follows upstream integration.
+<!-- SECTION:FINAL_SUMMARY:END -->
