@@ -1,4 +1,5 @@
 use bevy::{
+    app::AppExit,
     ecs::system::SystemParam,
     input::{
         ButtonState,
@@ -37,6 +38,12 @@ struct PauseControls<'w> {
     mapped: ResMut<'w, MappedMovementIntent>,
     actions: ResMut<'w, SemanticActionBuffer>,
     gate: ResMut<'w, InputGate>,
+}
+
+#[derive(SystemParam)]
+struct PauseExitInput<'w> {
+    keyboard: Res<'w, ButtonInput<KeyCode>>,
+    app_exit: MessageWriter<'w, AppExit>,
 }
 
 pub(super) struct PausePlugin;
@@ -107,7 +114,7 @@ fn record_disconnect(
 }
 
 fn handle_paused_input(
-    keyboard: Res<ButtonInput<KeyCode>>,
+    mut exit_input: PauseExitInput,
     mut connections: MessageReader<GamepadConnectionEvent>,
     mut gamepad_buttons: MessageReader<GamepadButtonStateChangedEvent>,
     gamepads: Query<&Gamepad>,
@@ -115,6 +122,11 @@ fn handle_paused_input(
     tuning: Res<GameTuning>,
     mut next_state: ResMut<NextState<GameState>>,
 ) {
+    if exit_input.keyboard.just_pressed(KeyCode::Escape) {
+        exit_input.app_exit.write(AppExit::Success);
+        return;
+    }
+
     for event in connections.read().filter(|event| event.disconnected()) {
         record_disconnect(
             event.gamepad,
@@ -143,11 +155,10 @@ fn handle_paused_input(
     let controls_neutral = controls_are_neutral(
         &controls.assignments,
         &gamepads,
-        &keyboard,
+        &exit_input.keyboard,
         tuning.input_deadzone,
     );
-    let resume_pressed =
-        keyboard.just_pressed(KeyCode::Space) || keyboard.just_pressed(KeyCode::Escape);
+    let resume_pressed = exit_input.keyboard.just_pressed(KeyCode::Space);
     if can_resume(
         &controls.session,
         controls_neutral,
@@ -232,11 +243,11 @@ fn update_pause_overlay(
 
 fn pause_message(session: &PauseSession) -> &'static str {
     if session.missing_slots.iter().any(|missing| *missing) {
-        "Gamepad disconnected. Press South on a gamepad to join the waiting slot."
+        "Gamepad disconnected. Press South on a gamepad to join, or Escape to quit."
     } else if session.had_disconnect {
-        "Gamepad rejoined. Release controls, then press Space to resume."
+        "Gamepad rejoined. Release controls, then press Space to resume or Escape to quit."
     } else {
-        "Paused. Release player controls, then press Escape or Space to resume."
+        "Paused. Release player controls, then press Space to resume or Escape to quit."
     }
 }
 
@@ -260,22 +271,42 @@ fn player_index(player: PlayerId) -> usize {
 
 #[cfg(test)]
 mod tests {
+    use bevy::app::AppExit;
     use bevy::ecs::system::RunSystemOnce;
-    use bevy::input::gamepad::{GamepadConnection, GamepadConnectionEvent};
+    use bevy::input::gamepad::{
+        GamepadButtonStateChangedEvent, GamepadConnection, GamepadConnectionEvent,
+    };
     use bevy::prelude::*;
 
     use super::{
-        PauseSession, can_resume, handle_playing_input, pause_message, record_disconnect,
-        set_virtual_time_paused,
+        PauseSession, can_resume, handle_paused_input, handle_playing_input, pause_message,
+        record_disconnect, set_virtual_time_paused,
     };
     use crate::{
         input::{
             ActionEdge, LobbyAssignments, LobbyMode, MappedMovementIntent, RawMovementIntent,
             SemanticAction, SemanticActionBuffer, mapping::InputGate,
         },
-        model::PlayerId,
+        model::{GameTuning, PlayerId},
         state::GameState,
     };
+
+    fn paused_input_app() -> App {
+        let mut app = App::new();
+        app.insert_resource(ButtonInput::<KeyCode>::default())
+            .insert_resource(LobbyAssignments::default())
+            .insert_resource(PauseSession::default())
+            .insert_resource(RawMovementIntent::default())
+            .insert_resource(MappedMovementIntent::default())
+            .insert_resource(SemanticActionBuffer::default())
+            .insert_resource(InputGate::default())
+            .insert_resource(GameTuning::default())
+            .insert_resource(NextState::<GameState>::default())
+            .add_message::<GamepadConnectionEvent>()
+            .add_message::<GamepadButtonStateChangedEvent>()
+            .add_systems(Update, handle_paused_input);
+        app
+    }
 
     #[test]
     fn disconnect_unbinds_the_original_slot_and_requires_explicit_rejoin() {
@@ -296,8 +327,43 @@ mod tests {
         );
         assert_eq!(
             pause_message(&session),
-            "Gamepad disconnected. Press South on a gamepad to join the waiting slot."
+            "Gamepad disconnected. Press South on a gamepad to join, or Escape to quit."
         );
+    }
+
+    #[test]
+    fn escape_while_paused_requests_app_exit() {
+        let mut app = paused_input_app();
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::Escape);
+
+        app.update();
+
+        assert_eq!(app.should_exit(), Some(AppExit::Success));
+    }
+
+    #[test]
+    fn manual_pause_prompt_explains_resume_and_quit() {
+        assert_eq!(
+            pause_message(&PauseSession::default()),
+            "Paused. Release player controls, then press Space to resume or Escape to quit."
+        );
+    }
+
+    #[test]
+    fn space_resumes_from_pause_when_controls_are_neutral() {
+        let mut app = paused_input_app();
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::Space);
+
+        app.update();
+
+        assert!(matches!(
+            *app.world().resource::<NextState<GameState>>(),
+            NextState::Pending(GameState::Playing)
+        ));
     }
 
     #[test]

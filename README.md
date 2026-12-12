@@ -75,7 +75,7 @@ Use [demo_topdown](https://github.com/adrien-bon/bevy_ecs_tiled/tree/main/exampl
 
 ## Default gameplay map
 
-Run the app with `nix develop -c cargo run`. The lobby shows `level-scroll.tmx`, and the same map loads when both players join. Both start in the south. Walk north and confirm the shared camera scrolls with the players. The map is 32 tiles wide by 40 high, so it is taller than the 18-tile camera view. Use WASD for the Witch and arrow keys for the Druid. Test the visible solid blocks, red and blue character-only paths, map edges, head-on player collision, camera separation limit, and pause/resume. Check the fullscreen view at 16:9, 4:3, and ultrawide sizes; 16:9 fills the display while other ratios use centered letterboxing. Run `cargo test --workspace --locked` for the fixture parser, relative tileset, movement, collision, traversal, and camera checks.
+Run the app with `nix develop -c cargo run`. The lobby shows `level-scroll.tmx`, and the same map loads when both players join. Both start in the south. Walk north and confirm the shared camera scrolls with the players. The map is 32 tiles wide by 40 high, so it is taller than the 18-tile camera view. Use WASD for the Witch and arrow keys for the Druid. Test the visible solid blocks, red and blue character-only paths, map edges, head-on player collision, and camera separation limit. Press Escape to pause, Space to resume, or Escape again to quit the game. Check the fullscreen view at 16:9, 4:3, and ultrawide sizes; 16:9 fills the display while other ratios use centered letterboxing. Run `cargo test --workspace --locked` for the fixture parser, relative tileset, movement, collision, traversal, and camera checks.
 
 ## Provisional tuning and open decisions
 

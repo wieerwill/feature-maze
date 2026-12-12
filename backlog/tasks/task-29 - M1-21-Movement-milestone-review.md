@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2026-12-11T22:10:33Z'
-updated_date: '2026-12-12T11:44:15Z'
+updated_date: '2026-12-12T11:57:57Z'
 labels:
   - seed-M1-21
   - priority-P0
@@ -52,6 +52,7 @@ modified_files:
   - src/world.rs
   - src/world/level.rs
   - src/world/lifecycle.rs
+  - src/input/pause.rs
 priority: high
 type: task
 ordinal: 28000
@@ -97,6 +98,7 @@ Boundary: Implement only the steps above. Referenced requirements may be complet
 - [x] #3 no combat required.
 - [x] #4 The disposable gameplay fixture uses the licensed demo tileset, 32x40 map data, layered visuals and gameplay objects, southern spawns, northern routes, and enough height for vertical camera follow.
 - [x] #5 The demo_topdown folder and starter.tmx/starter.tsx are removed, level-schema.tmx and its tileset remain test-only, and level-scroll.tmx is the sole game map used for the lobby preview and default gameplay level.
+- [x] #6 From gameplay, Escape opens the pause screen; while paused, Escape exits the application and Space resumes play.
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -114,6 +116,10 @@ Boundary: Implement only the steps above. Referenced requirements may be complet
 8. Remove the starter map and tileset, retain level-schema.tmx and its tileset for parser tests only, and use level-scroll.tmx for the lobby preview and default gameplay load.
 
 9. Update the quickstart and fixture documentation, then verify no runtime references to removed assets remain and rerun the Nix validation sequence.
+
+10. Change paused input so Escape exits the application, Space resumes, and the first Escape from gameplay still opens the pause screen; update all pause overlay instructions.
+
+11. Add a regression test for the paused Escape exit message, then run the required Nix verification and record the result.
 <!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
@@ -132,4 +138,6 @@ Acceptance review: AC #1 is unchecked because the required human end-to-end fixt
 Map expansion (2026-12-12): Added a 32px nearest-neighbor derivative of the Kenney Sokoban CC0 atlas with the license copied beside the source and derivative. Added the disposable 32x40 level-scroll.tmx with Ground and Decoration tile layers plus Collision, Traversal, and Gameplay object layers, south starts, north goal, example obstacles, and character-only routes. The runtime now loads this fixture for gameplay and removes the lobby preview on transition. Verified in the pinned Nix shell: cargo fmt --all, cargo check --locked, clippy with -D warnings, and cargo test --workspace --locked (58 passed); Tiled 1.12.2 opened and exported the fixture as 32x40 with all five expected layers and one local tileset; just context passed. AC #4 is verified. Full human walkthrough of the fixture and M1 gate acceptance remain pending.
 
 Default-level cleanup (2026-12-12): Removed the local demo_topdown asset folder and starter.tmx/starter.tsx. Updated source attribution to the pinned upstream image URL and kept the copied CC0 license beside the 32px derivative. The lobby preview and gameplay config now share level-scroll.tmx as the default. level-schema.tmx and level-schema.tsx remain test-only; starter.png remains only as the schema tileset image. Verified: cargo fmt --all, cargo check --locked, clippy with -D warnings, and cargo test --workspace --locked (57 passed); Tiled 1.12.2 opened and exported the 32x40 map with five expected layers and one tileset; just context passed; cargo run stayed active after startup. Runtime logged non-fatal unknown-property warnings for level_id, initial_preset_id, and character, plus the host monitor-selection warning. AC #5 is verified. Human M1 walkthrough and gate acceptance remain pending.
+
+Pause exit behavior (2026-12-12): Escape still pauses from gameplay. While paused, Escape writes Bevy AppExit::Success immediately; Space remains the resume key and the neutral-control gate remains in effect. Updated the manual, disconnected-gamepad, and rejoined-gamepad pause messages. The user confirmed the first Escape opens pause; regression tests confirm the paused Escape exit message, Space resume transition, and prompt text. Required Nix sequence passed with 60 tests; just context passed. AC #6 is verified. Full manual M1 fixture walkthrough remains pending under AC #1.
 <!-- SECTION:NOTES:END -->
