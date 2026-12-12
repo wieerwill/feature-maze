@@ -1,5 +1,6 @@
 use bevy::prelude::*;
 
+pub mod audio;
 pub mod camera;
 pub mod input;
 pub mod model;
@@ -24,6 +25,7 @@ fn main() {
         )
         .init_resource::<model::GameTuning>()
         .add_plugins(state::GameFlowPlugin)
+        .add_plugins(audio::GameplayMusicPlugin)
         .add_plugins(input::LobbyPlugin)
         .add_plugins(player::PlayerPlugin)
         .add_plugins(camera::ViewportPlugin)
