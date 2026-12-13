@@ -27,6 +27,9 @@ pub struct TerrainBlendNoiseConfig {
     pub coarse_strength: f32,
     pub fine_strength: f32,
     pub seed: u32,
+    pub auto_variation_enabled: bool,
+    pub patch_size_tiles: f32,
+    pub patch_coverage: f32,
 }
 
 impl Default for TerrainBlendNoiseConfig {
@@ -37,9 +40,52 @@ impl Default for TerrainBlendNoiseConfig {
             coarse_strength: 0.08,
             fine_strength: 0.025,
             seed: 0x6d2b_79f5,
+            auto_variation_enabled: true,
+            patch_size_tiles: 6.0,
+            patch_coverage: 0.18,
         }
     }
 }
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct WoodlandTerrainProfile {
+    pub name: &'static str,
+    pub primary: TerrainId,
+    pub secondary: TerrainId,
+}
+
+pub const WOODLAND_TERRAIN_PROFILES: [WoodlandTerrainProfile; 6] = [
+    WoodlandTerrainProfile {
+        name: "meadow",
+        primary: TerrainId::Grass,
+        secondary: TerrainId::MossyGrass,
+    },
+    WoodlandTerrainProfile {
+        name: "forest_edge",
+        primary: TerrainId::MossyGrass,
+        secondary: TerrainId::Lichen,
+    },
+    WoodlandTerrainProfile {
+        name: "forest",
+        primary: TerrainId::DarkGrass,
+        secondary: TerrainId::LeafLitter,
+    },
+    WoodlandTerrainProfile {
+        name: "dense_forest",
+        primary: TerrainId::LeafLitter,
+        secondary: TerrainId::DarkGrass,
+    },
+    WoodlandTerrainProfile {
+        name: "forest_path",
+        primary: TerrainId::Dirt,
+        secondary: TerrainId::LeafLitter,
+    },
+    WoodlandTerrainProfile {
+        name: "wetland",
+        primary: TerrainId::Bog,
+        secondary: TerrainId::Lichen,
+    },
+];
 
 #[derive(Clone, Debug)]
 pub struct TerrainBlendField {
@@ -47,6 +93,7 @@ pub struct TerrainBlendField {
     tile_size_pixels: UVec2,
     terrain_ids: Vec<Option<TerrainId>>,
     transition_widths: [f32; TERRAIN_COUNT],
+    woodland_secondaries: [Option<TerrainId>; TERRAIN_COUNT],
     noise_config: TerrainBlendNoiseConfig,
     noise_seed: u32,
 }
@@ -160,12 +207,24 @@ impl TerrainBlendField {
                 .expect("the terrain registry contains every stable terrain ID")
                 .transition_width
         });
+        let woodland_secondaries = std::array::from_fn(|index| {
+            let primary = TerrainId::ALL[index];
+            let profile = WOODLAND_TERRAIN_PROFILES
+                .iter()
+                .find(|profile| profile.primary == primary)?;
+            registry
+                .entry(primary)?
+                .compatible_secondary_terrains
+                .contains(&profile.secondary)
+                .then_some(profile.secondary)
+        });
 
         Self {
             size_tiles,
             tile_size_pixels,
             terrain_ids,
             transition_widths,
+            woodland_secondaries,
             noise_config,
             noise_seed,
         }
@@ -265,12 +324,9 @@ impl TerrainBlendField {
                     sample_position.x,
                     world_size.y / 2.0 - tile_y as f32 * tile_size.y,
                 );
-                return Some(self.blend_at_boundary(
-                    top_row,
-                    current_row,
-                    fraction_y,
-                    width,
-                    boundary,
+                return Some(self.apply_woodland_patches(
+                    self.blend_at_boundary(top_row, current_row, fraction_y, width, boundary),
+                    sample_position,
                 ));
             }
         }
@@ -285,17 +341,20 @@ impl TerrainBlendField {
                     sample_position.x,
                     world_size.y / 2.0 - (tile_y + 1) as f32 * tile_size.y,
                 );
-                return Some(self.blend_at_boundary(
-                    current_row,
-                    bottom_row,
-                    fraction_y - 1.0,
-                    width,
-                    boundary,
+                return Some(self.apply_woodland_patches(
+                    self.blend_at_boundary(
+                        current_row,
+                        bottom_row,
+                        fraction_y - 1.0,
+                        width,
+                        boundary,
+                    ),
+                    sample_position,
                 ));
             }
         }
 
-        Some(current_row)
+        Some(self.apply_woodland_patches(current_row, sample_position))
     }
 
     fn weights_for_row(
@@ -376,6 +435,55 @@ impl TerrainBlendField {
             * (1.0 - (distance_tiles.abs() / (width / 2.0))).clamp(0.0, 1.0);
         let amount = smoothstep((distance_tiles + width / 2.0 - displacement) / width);
         TerrainBlendWeights::mix(first, second, amount)
+    }
+
+    fn apply_woodland_patches(
+        &self,
+        weights: TerrainBlendWeights,
+        position: Vec2,
+    ) -> TerrainBlendWeights {
+        let config = self.noise_config;
+        if !config.auto_variation_enabled
+            || !config.patch_size_tiles.is_finite()
+            || config.patch_size_tiles <= 0.0
+            || !config.patch_coverage.is_finite()
+            || config.patch_coverage <= 0.0
+        {
+            return weights;
+        }
+
+        let mut varied = [0.0; TERRAIN_COUNT];
+        let tile_position = position / self.tile_size_pixels.as_vec2();
+        for (index, primary) in TerrainId::ALL.into_iter().enumerate() {
+            let weight = weights.values[index];
+            if weight == 0.0 {
+                continue;
+            }
+            let Some(secondary) = self.woodland_secondaries[index] else {
+                varied[index] += weight;
+                continue;
+            };
+
+            let patch_weight = self.woodland_patch_weight(primary, tile_position);
+            varied[index] += weight * (1.0 - patch_weight);
+            varied[terrain_index(secondary)] += weight * patch_weight;
+        }
+        TerrainBlendWeights { values: varied }
+    }
+
+    fn woodland_patch_weight(&self, primary: TerrainId, position: Vec2) -> f32 {
+        if self.noise_config.patch_coverage >= 1.0 {
+            return 1.0;
+        }
+        let seed = self.noise_seed ^ (terrain_index(primary) as u32).wrapping_mul(0x9e37_79b9);
+        let coarse = value_noise(position / self.noise_config.patch_size_tiles, seed);
+        let fine = value_noise(
+            position * (2.5 / self.noise_config.patch_size_tiles),
+            seed ^ 0x63d8_3595,
+        );
+        let pattern = coarse * 0.8 + fine * 0.2;
+        let threshold = 1.0 - self.noise_config.patch_coverage * 2.0;
+        smoothstep((pattern - threshold + 0.1) / 0.2)
     }
 
     fn terrain_at(&self, x: u32, y: u32) -> Option<TerrainId> {
@@ -501,7 +609,7 @@ mod tests {
     use super::*;
 
     fn make_field(width: u32, height: u32, ids: &[Option<TerrainId>]) -> TerrainBlendField {
-        make_field_with_noise(width, height, ids, TerrainBlendNoiseConfig::default())
+        make_field_with_noise(width, height, ids, no_variation_config())
     }
 
     fn make_field_with_noise(
@@ -535,6 +643,14 @@ mod tests {
         TerrainBlendNoiseConfig {
             coarse_strength: 0.0,
             fine_strength: 0.0,
+            auto_variation_enabled: false,
+            ..default()
+        }
+    }
+
+    fn no_variation_config() -> TerrainBlendNoiseConfig {
+        TerrainBlendNoiseConfig {
+            auto_variation_enabled: false,
             ..default()
         }
     }
@@ -545,7 +661,7 @@ mod tests {
         let field = TerrainBlendField::from_level(
             &definition,
             &TerrainTextureRegistry::default(),
-            TerrainBlendNoiseConfig::default(),
+            no_variation_config(),
         );
         (definition, field)
     }
@@ -772,6 +888,174 @@ mod tests {
             let after = value_noise(Vec2::new(boundary + 0.0001, -4.0), 1234);
             assert!((before - after).abs() < 0.01);
         }
+    }
+
+    #[test]
+    fn woodland_profiles_use_only_registered_compatible_secondaries() {
+        let registry = TerrainTextureRegistry::default();
+        assert_eq!(
+            WOODLAND_TERRAIN_PROFILES.map(|profile| profile.name),
+            [
+                "meadow",
+                "forest_edge",
+                "forest",
+                "dense_forest",
+                "forest_path",
+                "wetland"
+            ]
+        );
+        for profile in WOODLAND_TERRAIN_PROFILES {
+            assert!(
+                registry
+                    .entry(profile.primary)
+                    .unwrap()
+                    .compatible_secondary_terrains
+                    .contains(&profile.secondary)
+            );
+        }
+    }
+
+    #[test]
+    fn large_woodland_regions_get_coherent_moss_and_leaf_litter_patches() {
+        let size = 24;
+        let config = TerrainBlendNoiseConfig::default();
+        let make_samples = |terrain| {
+            let ids = vec![Some(terrain); (size * size) as usize];
+            let field = make_field_with_noise(size, size, &ids, config);
+            let field = &field;
+            (0..size)
+                .flat_map(|y| {
+                    (0..size).map(move |x| {
+                        let position = Vec2::new(
+                            (x as f32 + 0.5 - size as f32 / 2.0) * 32.0,
+                            (size as f32 / 2.0 - y as f32 - 0.5) * 32.0,
+                        );
+                        field.sample_world(position).unwrap()
+                    })
+                })
+                .collect::<Vec<_>>()
+        };
+        let grass = make_samples(TerrainId::Grass);
+        let forest = make_samples(TerrainId::DarkGrass);
+        let moss_patches = grass
+            .iter()
+            .filter(|weights| weights.weight(TerrainId::MossyGrass) > 0.5)
+            .count();
+        let leaf_patches = forest
+            .iter()
+            .filter(|weights| weights.weight(TerrainId::LeafLitter) > 0.5)
+            .count();
+
+        assert!(moss_patches > 0 && moss_patches < grass.len());
+        assert!(leaf_patches > 0 && leaf_patches < forest.len());
+        for weights in &grass {
+            for terrain in TerrainId::ALL {
+                if ![TerrainId::Grass, TerrainId::MossyGrass].contains(&terrain) {
+                    assert_eq!(weights.weight(terrain), 0.0);
+                }
+            }
+            assert_normalized(*weights);
+        }
+
+        let mask: Vec<_> = forest
+            .iter()
+            .map(|weights| weights.weight(TerrainId::LeafLitter) > 0.5)
+            .collect();
+        let mut changes = 0;
+        for y in 0..size {
+            for x in 0..size {
+                let index = (y * size + x) as usize;
+                changes += usize::from(x + 1 < size && mask[index] != mask[index + 1]);
+                changes += usize::from(y + 1 < size && mask[index] != mask[index + size as usize]);
+            }
+        }
+        assert!(changes < (size * (size - 1) * 2 / 2) as usize);
+    }
+
+    #[test]
+    fn patch_size_coverage_and_disable_switch_control_only_visual_variation() {
+        let size = 24;
+        let ids = vec![Some(TerrainId::Grass); (size * size) as usize];
+        let enabled = TerrainBlendNoiseConfig {
+            patch_coverage: 0.3,
+            ..default()
+        };
+        let disabled = TerrainBlendNoiseConfig {
+            auto_variation_enabled: false,
+            ..enabled
+        };
+        let no_coverage = TerrainBlendNoiseConfig {
+            patch_coverage: 0.0,
+            ..enabled
+        };
+        let smaller_patches = TerrainBlendNoiseConfig {
+            patch_size_tiles: 2.0,
+            ..enabled
+        };
+        let full_coverage = TerrainBlendNoiseConfig {
+            patch_coverage: 1.0,
+            ..enabled
+        };
+        let sample_grid = |config| {
+            let field = make_field_with_noise(size, size, &ids, config);
+            let field = &field;
+            (0..size)
+                .flat_map(|y| {
+                    (0..size).map(move |x| {
+                        let position = Vec2::new(
+                            (x as f32 + 0.5 - size as f32 / 2.0) * 32.0,
+                            (size as f32 / 2.0 - y as f32 - 0.5) * 32.0,
+                        );
+                        field.sample_world(position).unwrap()
+                    })
+                })
+                .collect::<Vec<_>>()
+        };
+        let enabled_samples = sample_grid(enabled);
+        let disabled_samples = sample_grid(disabled);
+        let zero_coverage_samples = sample_grid(no_coverage);
+        let smaller_patch_samples = sample_grid(smaller_patches);
+        assert!(
+            enabled_samples
+                .iter()
+                .zip(&disabled_samples)
+                .any(|(enabled, disabled)| enabled != disabled)
+        );
+        assert!(
+            disabled_samples
+                .iter()
+                .zip(&zero_coverage_samples)
+                .all(|(disabled, zero_coverage)| disabled == zero_coverage)
+        );
+        assert!(
+            enabled_samples
+                .iter()
+                .zip(&smaller_patch_samples)
+                .any(|(enabled, smaller)| enabled != smaller)
+        );
+
+        let full = make_field_with_noise(size, size, &ids, full_coverage)
+            .sample_world(Vec2::ZERO)
+            .unwrap();
+        assert_eq!(full.weight(TerrainId::Grass), 0.0);
+        assert_eq!(full.weight(TerrainId::MossyGrass), 1.0);
+    }
+
+    #[test]
+    fn automatic_patches_leave_authored_placement_and_gameplay_geometry_unchanged() {
+        let definition = LevelDefinition::load("assets/levels/level-001.tmx")
+            .expect("production level should parse");
+        let authored_terrain = definition.ground_terrain.clone();
+        let collision_geometry = definition.collision_geometry();
+        let field = TerrainBlendField::from_level(
+            &definition,
+            &TerrainTextureRegistry::default(),
+            TerrainBlendNoiseConfig::default(),
+        );
+        field.to_weight_image().unwrap();
+
+        assert_eq!(definition.ground_terrain, authored_terrain);
+        assert_eq!(definition.collision_geometry(), collision_geometry);
     }
 
     #[test]
