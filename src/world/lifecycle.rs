@@ -1,4 +1,4 @@
-use bevy::{asset::RecursiveDependencyLoadState, prelude::*};
+use bevy::{asset::RecursiveDependencyLoadState, ecs::system::SystemParam, prelude::*};
 use bevy_ecs_tiled::prelude::{TiledMap, TiledMapAsset, TilemapAnchor};
 use std::path::Path;
 
@@ -17,6 +17,8 @@ use crate::{
 use super::{
     DEFAULT_LEVEL_ASSET_PATH, DEFAULT_LEVEL_DEFINITION_PATH,
     level::{BarrierState, CollisionGeometry, LevelDefinition, LevelObject},
+    terrain::{TerrainTextureAssets, TerrainTextureRegistry},
+    terrain_rendering::{TERRAIN_RENDER_Z, build_ground_terrain_meshes},
 };
 
 #[derive(Resource, Clone, Debug)]
@@ -102,6 +104,19 @@ impl Plugin for LevelLifecyclePlugin {
     }
 }
 
+#[derive(SystemParam)]
+struct LevelLoadParams<'w> {
+    config: Res<'w, LevelLifecycleConfig>,
+    tuning: Res<'w, GameTuning>,
+    registry: Res<'w, TerrainTextureRegistry>,
+    terrain_textures: Res<'w, TerrainTextureAssets>,
+    meshes: ResMut<'w, Assets<Mesh>>,
+    materials: ResMut<'w, Assets<ColorMaterial>>,
+    lifecycle: ResMut<'w, LevelLifecycle>,
+    geometry: ResMut<'w, CollisionGeometry>,
+    next_state: ResMut<'w, NextState<GameState>>,
+}
+
 fn reset_config_to_first_level(mut config: ResMut<LevelLifecycleConfig>) {
     config.reset_to_first_level();
 }
@@ -148,33 +163,50 @@ fn load_validated_level(config: &LevelLifecycleConfig) -> Result<LevelDefinition
 fn finish_level_load(
     mut commands: Commands,
     asset_server: Res<AssetServer>,
-    config: Res<LevelLifecycleConfig>,
-    tuning: Res<GameTuning>,
-    mut lifecycle: ResMut<LevelLifecycle>,
-    mut geometry: ResMut<CollisionGeometry>,
-    mut next_state: ResMut<NextState<GameState>>,
+    mut params: LevelLoadParams,
 ) {
-    if lifecycle.status != LevelLoadStatus::WaitingForAssets {
+    if params.lifecycle.status != LevelLoadStatus::WaitingForAssets {
         return;
     }
-    let Some(handle) = lifecycle.handle.as_ref() else {
+    let Some(handle) = params.lifecycle.handle.as_ref() else {
         return;
     };
     match asset_server.recursive_dependency_load_state(handle) {
         RecursiveDependencyLoadState::Failed(error) => {
             let error = error.to_string();
             despawn_level_entities(&mut commands);
-            fail_load(&mut lifecycle, &mut next_state, error);
+            fail_load(&mut params.lifecycle, &mut params.next_state, error);
         }
         RecursiveDependencyLoadState::Loaded => {
-            let definition = lifecycle
+            let definition = params
+                .lifecycle
                 .definition
                 .as_ref()
                 .expect("loading has a definition");
-            *geometry = definition.collision_geometry();
-            spawn_level_objects(&mut commands, definition, &config, &tuning);
-            lifecycle.status = LevelLoadStatus::Ready;
-            GameState::Loading.request_transition(GameState::Playing, &mut next_state);
+            *params.geometry = definition.collision_geometry();
+            spawn_level_objects(&mut commands, definition, &params.config, &params.tuning);
+            for (terrain, mesh) in build_ground_terrain_meshes(
+                &definition.ground_terrain,
+                definition.size_tiles,
+                definition.tile_size_pixels,
+                &params.registry,
+            ) {
+                let Some(texture) = params.terrain_textures.handle(terrain) else {
+                    continue;
+                };
+                commands.spawn((
+                    LevelOwned,
+                    Name::new(format!("Ground terrain {}", terrain.as_str())),
+                    Mesh2d(params.meshes.add(mesh)),
+                    MeshMaterial2d(params.materials.add(ColorMaterial {
+                        texture: Some(texture.clone()),
+                        ..default()
+                    })),
+                    Transform::from_xyz(0.0, 0.0, TERRAIN_RENDER_Z),
+                ));
+            }
+            params.lifecycle.status = LevelLoadStatus::Ready;
+            GameState::Loading.request_transition(GameState::Playing, &mut params.next_state);
         }
         _ => {}
     }

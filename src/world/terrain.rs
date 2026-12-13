@@ -396,7 +396,7 @@ fn definition(
 ) -> TerrainTextureDefinition {
     TerrainTextureDefinition {
         asset_path: asset_path.into(),
-        repetition_scale: 1.0,
+        repetition_scale: 6.0,
         brightness: 1.0,
         transition_width,
         compatible_secondary_terrains: compatible_secondary_terrains.into(),
