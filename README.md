@@ -60,6 +60,8 @@ Export and author workflow:
 
 Start Tiled from the repository root with `nix develop -c tiled`. From an active Nix shell, run `tiled`.
 
+Registered terrain PNGs are loaded through Bevy's asset server and retained as shared image handles. Their per-image sampler repeats on both axes with linear filtering and sRGB color interpretation; the global nearest filter for sprite art is unchanged. The supplied texture sources were visually checked as 2x2 repeats with no hard edge joins. Bevy's PNG loader supplies one mip level, so mipmap filtering is configured but currently inactive. This task targets the native desktop backend; WASM and other rendering backends remain unverified.
+
 Regenerate the supplied ground-texture TSX metadata and combined Terrain Brush tileset with `nix develop .#assets -c just terrain-tiles`; run `nix develop .#assets -c just terrain-tiles-check` to verify repeatability and Tiled compatibility. The combined `terrain-brush.tsx` offers every registered visual terrain in one Wang set and stores its `terrain_id` on each tile. `level-001.tmx` references it so the set is available when the map opens. The generated swatches come from the original terrain images; no existing production tiles are replaced.
 
 1. Create or open a Tiled project rooted at `assets/`. The default level uses the co-op object classes and does not require importing reflected Bevy types.

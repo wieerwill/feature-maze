@@ -38,7 +38,7 @@ nix develop .#assets -c just terrain-tiles
 nix develop .#assets -c just terrain-tiles-check
 ```
 
-The TSX files are written to `assets/tilesets/terrain/` and contain the matching `terrain_id` property. A contiguous placement of atlas cells preserves the source image layout; arbitrary isolated cells are not guaranteed to join seamlessly. The previews are not used at runtime, and the generated TSX files are not referenced by production levels.
+The TSX files are written to `assets/tilesets/terrain/` and contain the matching `terrain_id` property. A contiguous placement of atlas cells preserves the source image layout; arbitrary isolated cells are not guaranteed to join seamlessly. The previews are not used at runtime. The individual per-terrain TSX atlases are not referenced by production levels; the combined `terrain-brush.tsx` uses its own sheet of 32x32 source crops and is linked by `assets/levels/level-001.tmx` for Tiled terrain painting.
 
 ## Suitability
 

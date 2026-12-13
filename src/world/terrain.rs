@@ -3,6 +3,7 @@ use std::{
     path::{Component, Path},
 };
 
+use bevy::image::{ImageAddressMode, ImageLoaderSettings, ImageSampler, ImageSamplerDescriptor};
 use bevy::prelude::*;
 
 const TERRAIN_ASSET_MANIFEST: &str = include_str!("../../assets/tiles/terrain-registry.tsv");
@@ -94,6 +95,17 @@ pub struct TerrainTextureDefinition {
 pub struct TerrainTextureRegistry {
     fallback: TerrainId,
     entries: BTreeMap<TerrainId, TerrainTextureDefinition>,
+}
+
+#[derive(Resource, Default)]
+pub struct TerrainTextureAssets {
+    handles: BTreeMap<TerrainId, Handle<Image>>,
+}
+
+impl TerrainTextureAssets {
+    pub fn handle(&self, terrain: TerrainId) -> Option<&Handle<Image>> {
+        self.handles.get(&terrain)
+    }
 }
 
 pub struct TerrainResolution<'a> {
@@ -407,8 +419,49 @@ pub struct TerrainTextureRegistryPlugin;
 impl Plugin for TerrainTextureRegistryPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<TerrainTextureRegistry>()
-            .add_systems(Startup, report_registry_diagnostics);
+            .init_resource::<TerrainTextureAssets>()
+            .add_systems(
+                Startup,
+                (load_terrain_textures, report_registry_diagnostics),
+            );
     }
+}
+
+fn load_terrain_textures(
+    asset_server: Res<AssetServer>,
+    registry: Res<TerrainTextureRegistry>,
+    mut textures: ResMut<TerrainTextureAssets>,
+) {
+    *textures = terrain_texture_handles(&asset_server, &registry);
+}
+
+fn terrain_texture_handles(
+    asset_server: &AssetServer,
+    registry: &TerrainTextureRegistry,
+) -> TerrainTextureAssets {
+    let mut textures = TerrainTextureAssets::default();
+    for terrain in TerrainId::ALL {
+        let resolution = registry.resolve(terrain.as_str(), Path::new("assets"));
+        textures.handles.insert(
+            terrain,
+            load_terrain_image(asset_server, resolution.definition.asset_path.clone()),
+        );
+    }
+    textures
+}
+
+fn load_terrain_image(asset_server: &AssetServer, path: String) -> Handle<Image> {
+    asset_server
+        .load_builder()
+        .with_settings(configure_terrain_image_settings)
+        .load(path)
+}
+
+fn configure_terrain_image_settings(settings: &mut ImageLoaderSettings) {
+    let mut sampler = ImageSamplerDescriptor::linear();
+    sampler.set_address_mode(ImageAddressMode::Repeat);
+    settings.sampler = ImageSampler::Descriptor(sampler);
+    settings.is_srgb = true;
 }
 
 fn report_registry_diagnostics(registry: Res<TerrainTextureRegistry>) {
@@ -419,12 +472,25 @@ fn report_registry_diagnostics(registry: Res<TerrainTextureRegistry>) {
 
 #[cfg(test)]
 mod tests {
-    use std::{fs, path::PathBuf};
+    use std::{collections::HashSet, fs, path::PathBuf};
+
+    use bevy::image::ImageFilterMode;
 
     use super::*;
 
     fn assets_root() -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("assets")
+    }
+
+    fn image_app() -> App {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_plugins(AssetPlugin::default())
+            .add_plugins(ImagePlugin::default_nearest())
+            .add_plugins(TerrainTextureRegistryPlugin);
+        app.finish();
+        app.cleanup();
+        app
     }
 
     #[test]
@@ -544,14 +610,74 @@ mod tests {
     }
 
     #[test]
-    fn plugin_registers_the_default_registry_and_checks_assets_at_startup() {
-        let mut app = App::new();
-        app.add_plugins(MinimalPlugins)
-            .add_plugins(TerrainTextureRegistryPlugin);
+    fn terrain_images_repeat_linearly_in_srgb_and_keep_source_row_order() {
+        let mut settings = ImageLoaderSettings::default();
+        configure_terrain_image_settings(&mut settings);
+        let bytes = fs::read(assets_root().join("fixtures/terrain-orientation.png")).unwrap();
+        let image = Image::from_buffer(
+            &bytes,
+            bevy::image::ImageType::Extension("png"),
+            bevy::image::CompressedImageFormats::default(),
+            settings.is_srgb,
+            settings.sampler,
+            settings.asset_usage,
+        )
+        .unwrap();
+        assert!(image.texture_descriptor.format.is_srgb());
+        assert_eq!(image.texture_descriptor.mip_level_count, 1);
+        assert_eq!(
+            image.data.as_deref(),
+            Some(
+                [
+                    255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 0, 255,
+                ]
+                .as_slice()
+            )
+        );
+        let ImageSampler::Descriptor(sampler) = &image.sampler else {
+            panic!("terrain images must use an explicit sampler");
+        };
+        assert_eq!(sampler.address_mode_u, ImageAddressMode::Repeat);
+        assert_eq!(sampler.address_mode_v, ImageAddressMode::Repeat);
+        assert_eq!(sampler.mag_filter, ImageFilterMode::Linear);
+        assert_eq!(sampler.min_filter, ImageFilterMode::Linear);
+        assert_eq!(sampler.mipmap_filter, ImageFilterMode::Linear);
+    }
+
+    #[test]
+    fn registered_textures_reuse_handles_and_missing_textures_use_grass() {
+        let mut app = image_app();
         app.update();
+        let textures = app.world().resource::<TerrainTextureAssets>();
+        let handles: Vec<_> = TerrainId::ALL
+            .into_iter()
+            .map(|terrain| textures.handle(terrain).cloned().unwrap())
+            .collect();
 
         let registry = app.world().resource::<TerrainTextureRegistry>();
         assert_eq!(registry.fallback_id(), TerrainId::Grass);
         assert!(registry.validate(&assets_root()).is_empty());
+
+        let unique_handles: HashSet<_> = handles.iter().map(|handle| handle.id()).collect();
+        assert_eq!(unique_handles.len(), TerrainId::ALL.len());
+
+        let repeated_load = terrain_texture_handles(
+            app.world().resource::<AssetServer>(),
+            app.world().resource::<TerrainTextureRegistry>(),
+        );
+        for (terrain, original) in TerrainId::ALL.into_iter().zip(&handles) {
+            assert_eq!(repeated_load.handle(terrain).unwrap().id(), original.id());
+        }
+
+        let mut registry = TerrainTextureRegistry::default();
+        let mut missing_water = registry.entry(TerrainId::Water).unwrap().clone();
+        missing_water.asset_path = "tiles/missing-water.png".into();
+        registry.register(TerrainId::Water, missing_water);
+        let fallback_handles =
+            terrain_texture_handles(app.world().resource::<AssetServer>(), &registry);
+        assert_eq!(
+            fallback_handles.handle(TerrainId::Water).unwrap().id(),
+            fallback_handles.handle(TerrainId::Grass).unwrap().id()
+        );
     }
 }
