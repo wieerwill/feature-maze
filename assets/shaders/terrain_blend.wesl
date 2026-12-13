@@ -15,6 +15,8 @@ struct TerrainBlendParams {
     brightness_frequency: f32,
     brightness_strength: f32,
     brightness_seed: u32,
+    diagnostic_mode: u32,
+    diagnostic_index: u32,
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(4) var<uniform> params: TerrainBlendParams;
@@ -43,6 +45,23 @@ fn smooth_noise(position: vec2<f32>, seed: u32) -> f32 {
     return top * (1.0 - smooth_fraction.y) + bottom * smooth_fraction.y;
 }
 
+fn semantic_terrain_color(layer: u32) -> vec3<f32> {
+    switch layer {
+        case 0u: { return vec3<f32>(0.19120, 0.50888, 0.11444); }
+        case 1u: { return vec3<f32>(0.17144, 0.30054, 0.10462); }
+        case 2u: { return vec3<f32>(0.07036, 0.12477, 0.04818); }
+        case 3u: { return vec3<f32>(0.25818, 0.13287, 0.06848); }
+        case 4u: { return vec3<f32>(0.10462, 0.34670, 0.64448); }
+        case 5u: { return vec3<f32>(0.36131, 0.19807, 0.08023); }
+        case 6u: { return vec3<f32>(0.18782, 0.25016, 0.07421); }
+        case 7u: { return vec3<f32>(0.37124, 0.12214, 0.04818); }
+        case 8u: { return vec3<f32>(0.11444, 0.32314, 0.18782); }
+        case 9u: { return vec3<f32>(0.25016, 0.29614, 0.08438); }
+        default: { return vec3<f32>(1.0); }
+    }
+    return vec3<f32>(1.0);
+}
+
 @fragment
 fn fragment(input: TerrainBlendVertexOutput) -> @location(0) vec4<f32> {
     let field_uv = vec2<f32>(
@@ -51,10 +70,20 @@ fn fragment(input: TerrainBlendVertexOutput) -> @location(0) vec4<f32> {
     );
 
     var blended_color = vec3<f32>(0.0);
+    var flat_color = vec3<f32>(0.0);
     var total_weight = 0.0;
+    var largest_weight = 0.0;
+    var dominant_layer = 0u;
     for (var layer = 0u; layer < 10u; layer += 1u) {
         let weight = textureSample(terrain_weights, weight_sampler, field_uv, layer).r;
         if (weight > 0.0) {
+            if (params.diagnostic_mode > 0u) {
+                if (weight > largest_weight) {
+                    largest_weight = weight;
+                    dominant_layer = layer;
+                }
+                flat_color += semantic_terrain_color(layer) * weight;
+            }
             let repetition_scale = params.repetition_scales[layer / 4u][layer % 4u];
             let texture_uv = vec2<f32>(
                 input.uv.x / (params.tile_size.x * repetition_scale),
@@ -67,6 +96,22 @@ fn fragment(input: TerrainBlendVertexOutput) -> @location(0) vec4<f32> {
 
     if (total_weight <= 0.0) {
         return vec4<f32>(0.0);
+    }
+
+    if (params.diagnostic_mode == 1u) {
+        return vec4<f32>(semantic_terrain_color(dominant_layer), 1.0);
+    }
+    if (params.diagnostic_mode == 2u) {
+        let weight = textureSample(
+            terrain_weights,
+            weight_sampler,
+            field_uv,
+            params.diagnostic_index
+        ).r;
+        return vec4<f32>(vec3<f32>(weight), 1.0);
+    }
+    if (params.diagnostic_mode == 3u) {
+        return vec4<f32>(flat_color / total_weight, 1.0);
     }
 
     var brightness = 1.0;

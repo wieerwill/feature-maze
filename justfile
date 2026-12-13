@@ -130,6 +130,9 @@ terrain-tiles-check:
     tiled --evaluate ai/scripts/verify-tiled-terrain.js assets/levels/level-001.tmx assets/tiles/terrain-registry.tsv "$result_file"
     test "$(cat "$result_file")" = "PASS"
 
+terrain-preview MAP="fixtures/level-schema.tmx":
+    FEATURE_LABYRINTH_LEVEL="{{MAP}}" cargo run
+
 ai-chat:
   ./ai/scripts/llama-chat.sh
 

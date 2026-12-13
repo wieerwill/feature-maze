@@ -34,6 +34,46 @@ pub struct TerrainBlendNoiseConfig {
     pub brightness_strength: f32,
 }
 
+#[cfg(debug_assertions)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) enum TerrainDiagnosticView {
+    #[default]
+    Textured,
+    SemanticIds,
+    BlendWeight,
+    PlainColors,
+}
+
+#[cfg(debug_assertions)]
+impl TerrainDiagnosticView {
+    pub(crate) const fn next(self) -> Self {
+        match self {
+            Self::Textured => Self::SemanticIds,
+            Self::SemanticIds => Self::BlendWeight,
+            Self::BlendWeight => Self::PlainColors,
+            Self::PlainColors => Self::Textured,
+        }
+    }
+
+    pub(crate) const fn shader_value(self) -> u32 {
+        match self {
+            Self::Textured => 0,
+            Self::SemanticIds => 1,
+            Self::BlendWeight => 2,
+            Self::PlainColors => 3,
+        }
+    }
+
+    pub(crate) const fn label(self) -> &'static str {
+        match self {
+            Self::Textured => "textured terrain",
+            Self::SemanticIds => "semantic terrain IDs",
+            Self::BlendWeight => "selected blend weight",
+            Self::PlainColors => "flat semantic colors",
+        }
+    }
+}
+
 impl Default for TerrainBlendNoiseConfig {
     fn default() -> Self {
         Self {
@@ -115,6 +155,8 @@ pub struct TerrainBlendParams {
     brightness_frequency: f32,
     brightness_strength: f32,
     brightness_seed: u32,
+    diagnostic_mode: u32,
+    diagnostic_index: u32,
 }
 
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
@@ -157,8 +199,21 @@ impl TerrainBlendMaterial {
                 brightness_frequency: noise_config.brightness_frequency,
                 brightness_strength: noise_config.brightness_strength,
                 brightness_seed: noise_seed,
+                diagnostic_mode: 0,
+                diagnostic_index: 0,
             },
         }
+    }
+
+    #[cfg(debug_assertions)]
+    pub(crate) fn diagnostic_view(&self) -> (u32, u32) {
+        (self.params.diagnostic_mode, self.params.diagnostic_index)
+    }
+
+    #[cfg(debug_assertions)]
+    pub(crate) fn set_diagnostic_view(&mut self, view: TerrainDiagnosticView, index: usize) {
+        self.params.diagnostic_mode = view.shader_value();
+        self.params.diagnostic_index = index as u32;
     }
 }
 
@@ -623,6 +678,24 @@ fn mix(first: f32, second: f32, amount: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn terrain_diagnostic_material_defaults_to_textures_and_selects_weight_channel() {
+        let registry = TerrainTextureRegistry::default();
+        let mut material = TerrainBlendMaterial::new(
+            Handle::default(),
+            Handle::default(),
+            UVec2::ONE,
+            UVec2::splat(32),
+            &registry,
+            TerrainBlendNoiseConfig::default(),
+            1,
+        );
+
+        assert_eq!(material.diagnostic_view(), (0, 0));
+        material.set_diagnostic_view(TerrainDiagnosticView::BlendWeight, 7);
+        assert_eq!(material.diagnostic_view(), (2, 7));
+    }
 
     fn make_field(width: u32, height: u32, ids: &[Option<TerrainId>]) -> TerrainBlendField {
         make_field_with_noise(width, height, ids, no_variation_config())
