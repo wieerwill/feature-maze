@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@codex'
 created_date: '2026-12-11T22:12:04Z'
-updated_date: '2026-12-12T22:33:21Z'
+updated_date: '2026-12-13T00:47:45Z'
 labels:
   - seed-M5-02
   - priority-P1
@@ -70,6 +70,8 @@ Boundary: Implement only the steps above. Referenced requirements may be complet
 4. Run the required Nix checks, validate the converted audio, and record that final sound balance needs a manual listening check.
 
 5. Verify optional audio failure leaves gameplay available and document the fallback; add focused regression coverage if the current async loading behavior is not explicit.
+
+6. Complete the documented in-game sound check with players; confirm feature feedback and communication remain clear, then close only after recording the result.
 <!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
@@ -80,14 +82,14 @@ User explicitly authorized implementing this background-music slice before its u
 Audio slice (2026-12-12): The supplied M4A is AAC, 44.1 kHz stereo, 37.4 seconds. Pinned Bevy defaults include Vorbis but not AAC, so the original file is retained and a Vorbis OGG runtime copy was created with Nix ffmpeg. Added a standalone music plugin that starts the looping player paused, plays only during GameState::Playing, and pauses/resumes the same sink outside that state at linear volume 0.16. Added README source credit and manual sound-check steps. Verified with the required Nix sequence (62 tests), just context, ffprobe confirming Vorbis/44.1 kHz/stereo/37.4 seconds, and a cargo run startup with no OGG decode error. No manual listening or sound-balance check was performed; AC #1 remains open. Missing-file behavior remains open under AC #2. AC #3 and the requested playback behavior in AC #4 are verified. This is the user-authorized early audio slice; upstream TASK-55 remains open.
 
 Added a headless regression with an AssetPlugin rooted at a nonexistent audio directory; startup completes and the optional music entity is scheduled without waiting for the missing track. The focused test passed. README manual sound-check steps now include the checkpoint exchange and movement trap. AC #2 is verified. AC #1 remains open for human listening because perceived balance and whether music masks communication cannot be verified in this environment. Verification: cargo fmt, cargo check, Clippy, locked release build, just context, and diff check passed. Full workspace tests: 144 passed, 1 unrelated failure at src/world/lifecycle.rs:567; the existing modified assertion expects level-004.tmx but receives assets/levels/level-004.tmx.
+
+Finalization follow-up (2026-12-13): Focused audio tests passed (3 passed, 0 failed). The Nix assets-shell ffprobe check confirmed the runtime derivative is Vorbis, 44.1 kHz stereo, 37.407347 seconds; both supplied M4A source and OGG runtime files exist. The remaining subjective criterion, whether music supports feedback without masking player communication, cannot be verified from code or automated tests. Criterion 1 is left unchecked and the task is In Progress pending the existing human listening question. No implementation files changed during this follow-up.
+
+Human review (2026-12-13): User confirmed Task-66 is approved and working and instructed closure. This accepts the in-game sound balance and feedback criterion.
 <!-- SECTION:NOTES:END -->
 
-## Questions & answers
+## Final Summary
 
-<!-- SECTION:QUESTIONS:BEGIN -->
-### Q1
-
-Asked 2026-12-12T22:33:21Z by @codex
-
-> Please run the README sound check in-game: activate the checkpoint exchange and trap, then pause and resume. Does the music support the feature feedback and remain quiet enough for player communication?
-<!-- SECTION:QUESTIONS:END -->
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Integrated the approved Forest Frolic Loop as optional gameplay music, preserving the M4A source and CC0 credit. The Vorbis runtime copy loops during gameplay, pauses and resumes with game state, and missing audio does not block startup. Automated audio tests and format checks passed; the user confirmed the in-game result is approved and working.
+<!-- SECTION:FINAL_SUMMARY:END -->
