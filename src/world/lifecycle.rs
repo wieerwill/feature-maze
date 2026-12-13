@@ -502,10 +502,12 @@ fn unload_level(
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
     use std::time::Duration;
 
     use bevy::{
         app::AppExit,
+        ecs::system::RunSystemOnce,
         input::gamepad::{GamepadButtonStateChangedEvent, GamepadConnectionEvent},
         prelude::*,
         state::app::StatesPlugin,
@@ -538,8 +540,13 @@ mod tests {
         slow_motion::SlowMotionPlugin,
         state::{GameFlowPlugin, GameState},
         ui::HudPlugin,
-        world::level::{
-            BarrierState, CollisionGeometry, LevelDefinition, LevelObject, PresetId, WorldRect,
+        world::{
+            level::{
+                BarrierState, CollisionGeometry, LevelDefinition, LevelObject, PresetId, WorldRect,
+            },
+            terrain::TerrainTextureRegistry,
+            terrain_blending::{TerrainBlendField, TerrainBlendMaterial, TerrainBlendNoiseConfig},
+            terrain_rendering::{TERRAIN_BLEND_RENDER_Z, TERRAIN_RENDER_Z},
         },
     };
 
@@ -739,6 +746,7 @@ mod tests {
                     &cycle.config,
                     &cycle.tuning,
                 );
+                spawn_fixture_terrain_rendering(&mut commands, &cycle.definition);
                 cycle.step += 1;
             }
             1 | 3 => {
@@ -746,6 +754,34 @@ mod tests {
                 cycle.step += 1;
             }
             _ => {}
+        }
+    }
+
+    fn spawn_fixture_terrain_rendering(commands: &mut Commands, definition: &LevelDefinition) {
+        let terrains: BTreeSet<_> = definition
+            .ground_terrain
+            .iter()
+            .map(|terrain| terrain.id)
+            .collect();
+        for terrain in terrains {
+            commands.spawn((
+                LevelOwned,
+                Name::new(format!("Ground terrain {}", terrain.as_str())),
+                Mesh2d(Handle::default()),
+                MeshMaterial2d::<ColorMaterial>(Handle::default()),
+                Transform::from_xyz(0.0, 0.0, TERRAIN_RENDER_Z),
+                Visibility::Visible,
+            ));
+        }
+        if !definition.ground_terrain.is_empty() {
+            commands.spawn((
+                LevelOwned,
+                Name::new("Ground terrain blend overlay"),
+                Mesh2d(Handle::default()),
+                MeshMaterial2d::<TerrainBlendMaterial>(Handle::default()),
+                Transform::from_xyz(0.0, 0.0, TERRAIN_BLEND_RENDER_Z),
+                Visibility::Visible,
+            ));
         }
     }
 
@@ -950,8 +986,16 @@ mod tests {
                 max: Vec2::new(32.0, 32.0),
             },
         });
-        let expected = definition.objects.len();
-        let authored_objects = expected - 2;
+        let object_count = definition.objects.len();
+        let terrain_entity_count = definition
+            .ground_terrain
+            .iter()
+            .map(|terrain| terrain.id)
+            .collect::<BTreeSet<_>>()
+            .len()
+            + usize::from(!definition.ground_terrain.is_empty());
+        let expected = object_count + terrain_entity_count;
+        let authored_objects = object_count - 2;
         let config = LevelLifecycleConfig::default();
         let mut app = App::new();
         app.insert_resource(TestCycle {
@@ -968,6 +1012,10 @@ mod tests {
                 .iter(app.world())
                 .count(),
             expected
+        );
+        assert_eq!(
+            app.world_mut().query::<&Mesh2d>().iter(app.world()).count(),
+            terrain_entity_count
         );
         assert_eq!(
             app.world_mut()
@@ -1159,6 +1207,10 @@ mod tests {
                     .count(),
                 expected
             );
+            assert_eq!(
+                app.world_mut().query::<&Mesh2d>().iter(app.world()).count(),
+                terrain_entity_count
+            );
             let witch = app
                 .world_mut()
                 .query::<(&PlayerIdentity, &Transform, &AbilityResources)>()
@@ -1182,6 +1234,131 @@ mod tests {
                     .all(|trap| !trap.consumed)
             );
         }
+    }
+
+    #[test]
+    fn unloading_level_removes_terrain_render_entities_and_blend_field() {
+        let definition = LevelDefinition::load_validated(
+            "assets/fixtures/level-schema.tmx",
+            &["invert_controls", "swap_abilities"],
+            &["intro_default"],
+        )
+        .expect("fixture should validate");
+        assert!(!definition.ground_terrain.is_empty());
+        let blend_field = TerrainBlendField::from_level(
+            &definition,
+            &TerrainTextureRegistry::default(),
+            TerrainBlendNoiseConfig::default(),
+        );
+        let mut world = World::new();
+        world.insert_resource(LevelLifecycle {
+            status: LevelLoadStatus::Ready,
+            terrain_blend_field: Some(blend_field),
+            definition: Some(definition.clone()),
+            ..default()
+        });
+        world.insert_resource(definition.collision_geometry());
+        let terrains: BTreeSet<_> = definition
+            .ground_terrain
+            .iter()
+            .map(|terrain| terrain.id)
+            .collect();
+        for terrain in terrains {
+            world.spawn((
+                LevelOwned,
+                Name::new(format!("Ground terrain {}", terrain.as_str())),
+                Mesh2d(Handle::default()),
+                MeshMaterial2d::<ColorMaterial>(Handle::default()),
+                Transform::from_xyz(0.0, 0.0, TERRAIN_RENDER_Z),
+                Visibility::Visible,
+            ));
+        }
+        world.spawn((
+            LevelOwned,
+            Name::new("Ground terrain blend overlay"),
+            Mesh2d(Handle::default()),
+            MeshMaterial2d::<TerrainBlendMaterial>(Handle::default()),
+            Transform::from_xyz(0.0, 0.0, TERRAIN_BLEND_RENDER_Z),
+            Visibility::Visible,
+        ));
+        assert!(world.query::<&Mesh2d>().iter(&world).count() > 0);
+
+        world.run_system_once(unload_level).unwrap();
+
+        assert_eq!(world.query::<&Mesh2d>().iter(&world).count(), 0);
+        assert_eq!(
+            world
+                .query_filtered::<Entity, With<LevelOwned>>()
+                .iter(&world)
+                .count(),
+            0
+        );
+        let lifecycle = world.resource::<LevelLifecycle>();
+        assert_eq!(lifecycle.status, LevelLoadStatus::Idle);
+        assert!(lifecycle.terrain_blend_field.is_none());
+        assert!(lifecycle.definition.is_none());
+        assert_eq!(
+            world.resource::<CollisionGeometry>(),
+            &CollisionGeometry::default()
+        );
+    }
+
+    #[test]
+    fn checkpoint_feature_activation_preserves_static_terrain_blend_field() {
+        let (mut app, definition) = m2_fixture_test_app(LevelLifecycleConfig::default());
+        let checkpoint = definition
+            .objects
+            .iter()
+            .find_map(|object| match object {
+                LevelObject::Checkpoint { id, bounds, .. } => Some((*id, *bounds)),
+                _ => None,
+            })
+            .expect("fixture should contain a checkpoint");
+        let field = TerrainBlendField::from_level(
+            &definition,
+            &TerrainTextureRegistry::default(),
+            TerrainBlendNoiseConfig::default(),
+        );
+        let before = field
+            .to_weight_image()
+            .expect("fixture blend field should serialize")
+            .data
+            .clone();
+        app.world_mut()
+            .resource_mut::<LevelLifecycle>()
+            .terrain_blend_field = Some(field);
+        app.world_mut()
+            .resource_mut::<CheckpointRuntime>()
+            .reset(&definition);
+        let player = fixture_player_entity(&mut app, PlayerId::One);
+        app.world_mut()
+            .get_mut::<Transform>(player)
+            .expect("Witch should have a transform")
+            .translation = ((checkpoint.1.min + checkpoint.1.max) / 2.0).extend(2.0);
+        app.world_mut()
+            .resource_mut::<SemanticActionBuffer>()
+            .push_for_test(ActionEdge {
+                player: PlayerId::One,
+                action: SemanticAction::Interact,
+            });
+
+        app.update();
+
+        assert_eq!(
+            app.world().resource::<CheckpointRuntime>().current(),
+            CheckpointId::Authored(checkpoint.0)
+        );
+        let after = app
+            .world()
+            .resource::<LevelLifecycle>()
+            .terrain_blend_field
+            .as_ref()
+            .expect("checkpoint activation should keep the active terrain field")
+            .to_weight_image()
+            .expect("active blend field should remain serializable")
+            .data
+            .clone();
+        assert_eq!(before, after);
     }
 
     #[test]
