@@ -13,6 +13,33 @@ use super::{
 
 // The five required Tiled layers use the default 100-unit spacing: Ground is -400 and Decoration is -300.
 pub const TERRAIN_RENDER_Z: f32 = -399.0;
+pub const TERRAIN_BLEND_RENDER_Z: f32 = -398.0;
+
+pub fn build_ground_terrain_blend_mesh(size_tiles: UVec2, tile_size_pixels: UVec2) -> Mesh {
+    let world_size = size_tiles.as_vec2() * tile_size_pixels.as_vec2();
+    let left = -world_size.x / 2.0;
+    let top = world_size.y / 2.0;
+    let right = world_size.x / 2.0;
+    let bottom = -world_size.y / 2.0;
+    Mesh::new(
+        PrimitiveTopology::TriangleList,
+        RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
+    )
+    .with_inserted_attribute(
+        Mesh::ATTRIBUTE_POSITION,
+        vec![
+            [left, bottom, 0.0],
+            [left, top, 0.0],
+            [right, top, 0.0],
+            [right, bottom, 0.0],
+        ],
+    )
+    .with_inserted_attribute(
+        Mesh::ATTRIBUTE_UV_0,
+        vec![[left, bottom], [left, top], [right, top], [right, bottom]],
+    )
+    .with_inserted_indices(Indices::U32([0, 1, 2, 0, 2, 3].into()))
+}
 
 pub fn build_ground_terrain_meshes(
     ground_terrain: &[GroundTerrain],
@@ -131,6 +158,29 @@ mod tests {
         assert!(uvs[1][1] < uvs[0][1]);
         for terrain in TerrainId::ALL {
             assert_eq!(registry.entry(terrain).unwrap().repetition_scale, 6.0);
+        }
+    }
+
+    #[test]
+    fn blend_mesh_covers_the_centered_map_in_world_space() {
+        let mesh = build_ground_terrain_blend_mesh(UVec2::new(4, 2), UVec2::splat(32));
+        let Some(VertexAttributeValues::Float32x3(positions)) =
+            mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+        else {
+            panic!("terrain blend mesh must have positions");
+        };
+        let Some(VertexAttributeValues::Float32x2(uvs)) = mesh.attribute(Mesh::ATTRIBUTE_UV_0)
+        else {
+            panic!("terrain blend mesh must have UV coordinates");
+        };
+
+        assert_eq!(positions[0], [-64.0, -32.0, 0.0]);
+        assert_eq!(positions[2], [64.0, 32.0, 0.0]);
+        assert_eq!(uvs[0], [-64.0, -32.0]);
+        assert_eq!(uvs[2], [64.0, 32.0]);
+        const {
+            assert!(TERRAIN_RENDER_Z < TERRAIN_BLEND_RENDER_Z);
+            assert!(TERRAIN_BLEND_RENDER_Z < -300.0);
         }
     }
 

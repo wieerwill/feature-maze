@@ -3,8 +3,17 @@ use std::{
     path::{Component, Path},
 };
 
-use bevy::image::{ImageAddressMode, ImageLoaderSettings, ImageSampler, ImageSamplerDescriptor};
-use bevy::prelude::*;
+use bevy::{
+    asset::{LoadState, RenderAssetUsages},
+    image::{
+        ImageAddressMode, ImageLoaderSettings, ImageSampler, ImageSamplerDescriptor,
+        TextureFormatPixelInfo,
+    },
+    prelude::*,
+    render::render_resource::{
+        Extent3d, TextureDimension, TextureViewDescriptor, TextureViewDimension,
+    },
+};
 
 const TERRAIN_ASSET_MANIFEST: &str = include_str!("../../assets/tiles/terrain-registry.tsv");
 
@@ -106,6 +115,153 @@ impl TerrainTextureAssets {
     pub fn handle(&self, terrain: TerrainId) -> Option<&Handle<Image>> {
         self.handles.get(&terrain)
     }
+}
+
+#[derive(Resource, Default)]
+pub struct TerrainTextureArray {
+    handle: Option<Handle<Image>>,
+    error: Option<String>,
+}
+
+impl TerrainTextureArray {
+    pub fn handle(&self) -> Option<&Handle<Image>> {
+        self.handle.as_ref()
+    }
+
+    pub fn is_resolved(&self) -> bool {
+        self.handle.is_some() || self.error.is_some()
+    }
+}
+
+fn prepare_terrain_texture_array(
+    asset_server: Res<AssetServer>,
+    textures: Res<TerrainTextureAssets>,
+    images: ResMut<Assets<Image>>,
+    mut texture_array: ResMut<TerrainTextureArray>,
+) {
+    if texture_array.is_resolved() {
+        return;
+    }
+
+    let combined = {
+        let mut source_images = Vec::with_capacity(TerrainId::ALL.len());
+        for terrain in TerrainId::ALL {
+            let Some(handle) = textures.handle(terrain) else {
+                texture_array.error = Some(format!(
+                    "terrain texture '{}' has no image handle",
+                    terrain.as_str()
+                ));
+                break;
+            };
+
+            if let Some(LoadState::Failed(error)) = asset_server.get_load_state(handle.id()) {
+                texture_array.error = Some(format!(
+                    "terrain texture '{}' failed to load: {error}",
+                    terrain.as_str()
+                ));
+                break;
+            }
+
+            let Some(image) = images.get(handle) else {
+                return;
+            };
+            source_images.push(image);
+        }
+
+        if texture_array.error.is_some() {
+            None
+        } else {
+            match combine_terrain_texture_images(&source_images) {
+                Ok(image) => Some(image),
+                Err(error) => {
+                    texture_array.error = Some(error);
+                    None
+                }
+            }
+        }
+    };
+
+    if let Some(image) = combined {
+        texture_array.handle = Some(images.into_inner().add(image));
+    }
+
+    if let Some(error) = &texture_array.error {
+        warn!("Terrain texture blending unavailable: {error}");
+    }
+}
+
+fn combine_terrain_texture_images(images: &[&Image]) -> Result<Image, String> {
+    let first = images
+        .first()
+        .copied()
+        .ok_or_else(|| "terrain texture array has no source images".to_owned())?;
+    let first_size = first.texture_descriptor.size;
+    let first_format = first.texture_descriptor.format;
+    let first_bytes = first_format
+        .pixel_size()
+        .map_err(|error| format!("terrain texture format is unsupported: {error}"))?;
+
+    if images.len() < 2 {
+        return Err("terrain texture array needs at least two layers".into());
+    }
+    if first.texture_descriptor.dimension != TextureDimension::D2
+        || first_size.depth_or_array_layers != 1
+        || !first_format.is_srgb()
+    {
+        return Err("terrain source images must be single-layer 2D sRGB textures".into());
+    }
+
+    let source_len = first_size.width as usize * first_size.height as usize * first_bytes;
+    let mut stacked_data = Vec::with_capacity(source_len * images.len());
+    for (index, image) in images.iter().enumerate() {
+        if image.texture_descriptor.dimension != TextureDimension::D2
+            || image.texture_descriptor.size != first_size
+            || image.texture_descriptor.format != first_format
+        {
+            return Err(format!(
+                "terrain source image {index} has a different size or format"
+            ));
+        }
+
+        let data = image
+            .data
+            .as_ref()
+            .ok_or_else(|| format!("terrain source image {index} has no CPU pixel data"))?;
+        if data.len() != source_len {
+            return Err(format!(
+                "terrain source image {index} has an invalid pixel buffer"
+            ));
+        }
+        stacked_data.extend_from_slice(data);
+    }
+
+    let layer_count = u32::try_from(images.len())
+        .map_err(|_| "terrain texture array has too many layers".to_owned())?;
+    let stacked_height = first_size
+        .height
+        .checked_mul(layer_count)
+        .ok_or_else(|| "terrain texture array height overflows".to_owned())?;
+    let mut array = Image::new(
+        Extent3d {
+            width: first_size.width,
+            height: stacked_height,
+            depth_or_array_layers: 1,
+        },
+        TextureDimension::D2,
+        stacked_data,
+        first_format,
+        RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
+    );
+    array.sampler = first.sampler.clone();
+    array
+        .reinterpret_stacked_2d_as_array(layer_count)
+        .map_err(|error| format!("could not build terrain texture array: {error}"))?;
+    array.texture_view_descriptor = Some(TextureViewDescriptor {
+        dimension: Some(TextureViewDimension::D2Array),
+        ..default()
+    });
+
+    Ok(array)
 }
 
 pub struct TerrainResolution<'a> {
@@ -420,10 +576,12 @@ impl Plugin for TerrainTextureRegistryPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<TerrainTextureRegistry>()
             .init_resource::<TerrainTextureAssets>()
+            .init_resource::<TerrainTextureArray>()
             .add_systems(
                 Startup,
                 (load_terrain_textures, report_registry_diagnostics),
-            );
+            )
+            .add_systems(Update, prepare_terrain_texture_array);
     }
 }
 
@@ -475,11 +633,78 @@ mod tests {
     use std::{collections::HashSet, fs, path::PathBuf};
 
     use bevy::image::ImageFilterMode;
+    use bevy::render::render_resource::TextureFormat;
 
     use super::*;
 
     fn assets_root() -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("assets")
+    }
+
+    fn test_texture(width: u32, color: [u8; 4]) -> Image {
+        let mut sampler = ImageSamplerDescriptor::linear();
+        sampler.set_address_mode(ImageAddressMode::Repeat);
+        let data = color
+            .into_iter()
+            .cycle()
+            .take((width * 2 * 4) as usize)
+            .collect();
+        let mut image = Image::new(
+            Extent3d {
+                width,
+                height: 2,
+                depth_or_array_layers: 1,
+            },
+            TextureDimension::D2,
+            data,
+            TextureFormat::Rgba8UnormSrgb,
+            RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
+        );
+        image.sampler = ImageSampler::Descriptor(sampler);
+        image
+    }
+
+    #[test]
+    fn combined_terrain_array_keeps_srgb_pixels_and_repeat_sampler_per_layer() {
+        let grass = test_texture(2, [38, 104, 51, 255]);
+        let dirt = test_texture(2, [126, 78, 42, 255]);
+        let expected = [
+            grass.data.as_deref().unwrap(),
+            dirt.data.as_deref().unwrap(),
+        ]
+        .concat();
+
+        let array = combine_terrain_texture_images(&[&grass, &dirt]).unwrap();
+
+        assert_eq!(array.width(), 2);
+        assert_eq!(array.height(), 2);
+        assert_eq!(array.texture_descriptor.size.depth_or_array_layers, 2);
+        assert_eq!(
+            array.texture_descriptor.format,
+            TextureFormat::Rgba8UnormSrgb
+        );
+        assert_eq!(array.data.as_deref(), Some(expected.as_slice()));
+        assert_eq!(
+            array.texture_view_descriptor.unwrap().dimension,
+            Some(TextureViewDimension::D2Array)
+        );
+        let ImageSampler::Descriptor(sampler) = array.sampler else {
+            panic!("terrain array must keep the source sampler");
+        };
+        assert_eq!(sampler.address_mode_u, ImageAddressMode::Repeat);
+        assert_eq!(sampler.address_mode_v, ImageAddressMode::Repeat);
+    }
+
+    #[test]
+    fn combined_terrain_array_rejects_mismatched_source_dimensions() {
+        let grass = test_texture(2, [38, 104, 51, 255]);
+        let dirt = test_texture(4, [126, 78, 42, 255]);
+
+        assert!(
+            combine_terrain_texture_images(&[&grass, &dirt])
+                .unwrap_err()
+                .contains("different size or format")
+        );
     }
 
     fn image_app() -> App {

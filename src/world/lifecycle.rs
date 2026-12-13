@@ -17,9 +17,12 @@ use crate::{
 use super::{
     DEFAULT_LEVEL_ASSET_PATH, DEFAULT_LEVEL_DEFINITION_PATH,
     level::{BarrierState, CollisionGeometry, LevelDefinition, LevelObject},
-    terrain::{TerrainTextureAssets, TerrainTextureRegistry},
-    terrain_blending::TerrainBlendField,
-    terrain_rendering::{TERRAIN_RENDER_Z, build_ground_terrain_meshes},
+    terrain::{TerrainTextureArray, TerrainTextureAssets, TerrainTextureRegistry},
+    terrain_blending::{TerrainBlendField, TerrainBlendMaterial},
+    terrain_rendering::{
+        TERRAIN_BLEND_RENDER_Z, TERRAIN_RENDER_Z, build_ground_terrain_blend_mesh,
+        build_ground_terrain_meshes,
+    },
 };
 
 #[derive(Resource, Clone, Debug)]
@@ -112,8 +115,11 @@ struct LevelLoadParams<'w> {
     tuning: Res<'w, GameTuning>,
     registry: Res<'w, TerrainTextureRegistry>,
     terrain_textures: Res<'w, TerrainTextureAssets>,
+    terrain_texture_array: Res<'w, TerrainTextureArray>,
     meshes: ResMut<'w, Assets<Mesh>>,
     materials: ResMut<'w, Assets<ColorMaterial>>,
+    blend_materials: ResMut<'w, Assets<TerrainBlendMaterial>>,
+    images: ResMut<'w, Assets<Image>>,
     lifecycle: ResMut<'w, LevelLifecycle>,
     geometry: ResMut<'w, CollisionGeometry>,
     next_state: ResMut<'w, NextState<GameState>>,
@@ -186,6 +192,10 @@ fn finish_level_load(
                 .definition
                 .as_ref()
                 .expect("loading has a definition");
+            if !definition.ground_terrain.is_empty() && !params.terrain_texture_array.is_resolved()
+            {
+                return;
+            }
             let blend_field = TerrainBlendField::from_level(definition, &params.registry);
             *params.geometry = definition.collision_geometry();
             spawn_level_objects(&mut commands, definition, &params.config, &params.tuning);
@@ -208,6 +218,31 @@ fn finish_level_load(
                     })),
                     Transform::from_xyz(0.0, 0.0, TERRAIN_RENDER_Z),
                 ));
+            }
+            if let Some(texture_array) = params.terrain_texture_array.handle() {
+                match blend_field.to_weight_image() {
+                    Ok(weight_image) => {
+                        let weight_handle = params.images.add(weight_image);
+                        let material = params.blend_materials.add(TerrainBlendMaterial::new(
+                            texture_array.clone(),
+                            weight_handle,
+                            definition.size_tiles,
+                            definition.tile_size_pixels,
+                            &params.registry,
+                        ));
+                        commands.spawn((
+                            LevelOwned,
+                            Name::new("Ground terrain blend overlay"),
+                            Mesh2d(params.meshes.add(build_ground_terrain_blend_mesh(
+                                definition.size_tiles,
+                                definition.tile_size_pixels,
+                            ))),
+                            MeshMaterial2d(material),
+                            Transform::from_xyz(0.0, 0.0, TERRAIN_BLEND_RENDER_Z),
+                        ));
+                    }
+                    Err(error) => warn!("Terrain blending unavailable for this level: {error}"),
+                }
             }
             params.lifecycle.terrain_blend_field = Some(blend_field);
             params.lifecycle.status = LevelLoadStatus::Ready;

@@ -1,4 +1,14 @@
-use bevy::prelude::*;
+use bevy::{
+    image::{ImageAddressMode, ImageSampler, ImageSamplerDescriptor},
+    prelude::*,
+    reflect::TypePath,
+    render::render_resource::{
+        AsBindGroup, Extent3d, ShaderType, TextureDimension, TextureFormat, TextureViewDescriptor,
+        TextureViewDimension,
+    },
+    shader::ShaderRef,
+    sprite_render::{AlphaMode2d, Material2d, Material2dPlugin},
+};
 
 use super::{
     level::{GroundTerrain, LevelDefinition},
@@ -7,11 +17,13 @@ use super::{
 
 const TERRAIN_COUNT: usize = TerrainId::ALL.len();
 const MAP_EDGE_EPSILON: f32 = 0.0001;
+const TERRAIN_TEXTURE_ARRAY_LAYERS: u32 = TerrainId::ALL.len() as u32;
+const TERRAIN_BLEND_SHADER_PATH: &str = "shaders/terrain_blend.wesl";
 
 #[derive(Clone, Debug)]
 pub struct TerrainBlendField {
     size_tiles: UVec2,
-    tile_size: Vec2,
+    tile_size_pixels: UVec2,
     terrain_ids: Vec<Option<TerrainId>>,
     transition_widths: [f32; TERRAIN_COUNT],
 }
@@ -19,6 +31,71 @@ pub struct TerrainBlendField {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TerrainBlendWeights {
     values: [f32; TERRAIN_COUNT],
+}
+
+#[derive(Clone, Debug, ShaderType)]
+pub struct TerrainBlendParams {
+    world_size: Vec2,
+    tile_size: Vec2,
+    repetition_scales: [Vec4; TERRAIN_COUNT.div_ceil(4)],
+}
+
+#[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
+pub struct TerrainBlendMaterial {
+    #[texture(0, dimension = "2d_array")]
+    #[sampler(1)]
+    terrain_textures: Handle<Image>,
+    #[texture(2, dimension = "2d_array")]
+    #[sampler(3)]
+    terrain_weights: Handle<Image>,
+    #[uniform(4)]
+    params: TerrainBlendParams,
+}
+
+impl TerrainBlendMaterial {
+    pub fn new(
+        terrain_textures: Handle<Image>,
+        terrain_weights: Handle<Image>,
+        size_tiles: UVec2,
+        tile_size_pixels: UVec2,
+        registry: &TerrainTextureRegistry,
+    ) -> Self {
+        let mut repetition_scales = [Vec4::ZERO; TERRAIN_COUNT.div_ceil(4)];
+        for (index, terrain) in TerrainId::ALL.into_iter().enumerate() {
+            repetition_scales[index / 4][index % 4] = registry
+                .entry(terrain)
+                .expect("the terrain registry contains every stable terrain ID")
+                .repetition_scale;
+        }
+
+        Self {
+            terrain_textures,
+            terrain_weights,
+            params: TerrainBlendParams {
+                world_size: size_tiles.as_vec2() * tile_size_pixels.as_vec2(),
+                tile_size: tile_size_pixels.as_vec2(),
+                repetition_scales,
+            },
+        }
+    }
+}
+
+impl Material2d for TerrainBlendMaterial {
+    fn fragment_shader() -> ShaderRef {
+        TERRAIN_BLEND_SHADER_PATH.into()
+    }
+
+    fn alpha_mode(&self) -> AlphaMode2d {
+        AlphaMode2d::Blend
+    }
+}
+
+pub struct TerrainBlendPlugin;
+
+impl Plugin for TerrainBlendPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_plugins(Material2dPlugin::<TerrainBlendMaterial>::default());
+    }
 }
 
 impl TerrainBlendField {
@@ -54,25 +131,85 @@ impl TerrainBlendField {
 
         Self {
             size_tiles,
-            tile_size: tile_size_pixels.as_vec2(),
+            tile_size_pixels,
             terrain_ids,
             transition_widths,
         }
     }
 
+    pub(crate) fn to_weight_image(&self) -> Result<Image, String> {
+        let width = self
+            .size_tiles
+            .x
+            .checked_mul(self.tile_size_pixels.x)
+            .ok_or_else(|| "terrain weight texture width overflows".to_owned())?;
+        let height = self
+            .size_tiles
+            .y
+            .checked_mul(self.tile_size_pixels.y)
+            .ok_or_else(|| "terrain weight texture height overflows".to_owned())?;
+        let layer_size = (width as usize)
+            .checked_mul(height as usize)
+            .ok_or_else(|| "terrain weight texture size overflows".to_owned())?;
+        let data_len = layer_size
+            .checked_mul(TERRAIN_COUNT)
+            .ok_or_else(|| "terrain weight texture layer data overflows".to_owned())?;
+        let mut data = vec![0; data_len];
+        let world_size = self.size_tiles.as_vec2() * self.tile_size_pixels.as_vec2();
+
+        for y in 0..height {
+            for x in 0..width {
+                let position = Vec2::new(
+                    x as f32 + 0.5 - world_size.x / 2.0,
+                    world_size.y / 2.0 - y as f32 - 0.5,
+                );
+                let Some(weights) = self.sample_world(position) else {
+                    continue;
+                };
+                let pixel_index = (y * width + x) as usize;
+                for (layer, weight) in weights.values.iter().enumerate() {
+                    data[layer * layer_size + pixel_index] = (weight * 255.0).round() as u8;
+                }
+            }
+        }
+
+        let mut image = Image::new(
+            Extent3d {
+                width,
+                height,
+                depth_or_array_layers: TERRAIN_TEXTURE_ARRAY_LAYERS,
+            },
+            TextureDimension::D2,
+            data,
+            TextureFormat::R8Unorm,
+            bevy::asset::RenderAssetUsages::MAIN_WORLD
+                | bevy::asset::RenderAssetUsages::RENDER_WORLD,
+        );
+        image.texture_view_descriptor = Some(TextureViewDescriptor {
+            dimension: Some(TextureViewDimension::D2Array),
+            ..default()
+        });
+        let mut sampler = ImageSamplerDescriptor::linear();
+        sampler.set_address_mode(ImageAddressMode::ClampToEdge);
+        image.sampler = ImageSampler::Descriptor(sampler);
+
+        Ok(image)
+    }
+
     pub fn sample_world(&self, position: Vec2) -> Option<TerrainBlendWeights> {
+        let tile_size = self.tile_size_pixels.as_vec2();
         if !position.is_finite()
             || self.size_tiles.x == 0
             || self.size_tiles.y == 0
-            || self.tile_size.min_element() <= 0.0
+            || tile_size.min_element() <= 0.0
         {
             return None;
         }
 
-        let world_size = self.size_tiles.as_vec2() * self.tile_size;
-        let x = ((position.x + world_size.x / 2.0) / self.tile_size.x)
+        let world_size = self.size_tiles.as_vec2() * tile_size;
+        let x = ((position.x + world_size.x / 2.0) / tile_size.x)
             .clamp(0.0, (self.size_tiles.x as f32 - MAP_EDGE_EPSILON).max(0.0));
-        let y = ((world_size.y / 2.0 - position.y) / self.tile_size.y)
+        let y = ((world_size.y / 2.0 - position.y) / tile_size.y)
             .clamp(0.0, (self.size_tiles.y as f32 - MAP_EDGE_EPSILON).max(0.0));
         let tile_x = x.floor() as u32;
         let tile_y = y.floor() as u32;
@@ -363,5 +500,57 @@ mod tests {
                 assert_normalized(field.sample_world(Vec2::new(x as f32, y as f32)).unwrap());
             }
         }
+    }
+
+    #[test]
+    fn weight_texture_blends_grass_to_dirt_and_moss_without_empty_pixels() {
+        for secondary in [TerrainId::Dirt, TerrainId::MossyGrass] {
+            let field = make_field(2, 1, &[Some(TerrainId::Grass), Some(secondary)]);
+            let image = field.to_weight_image().unwrap();
+            let width = image.width() as usize;
+            let height = image.height() as usize;
+            let layer_size = width * height;
+            let data = image.data.as_ref().unwrap();
+
+            assert_eq!(image.width(), 64);
+            assert_eq!(image.height(), 32);
+            assert_eq!(
+                image.texture_descriptor.size.depth_or_array_layers,
+                TERRAIN_COUNT as u32
+            );
+            for y in 0..height {
+                for x in 0..width {
+                    let pixel = y * width + x;
+                    let total: u16 = (0..TERRAIN_COUNT)
+                        .map(|layer| u16::from(data[layer * layer_size + pixel]))
+                        .sum();
+                    assert!((254..=256).contains(&total));
+                }
+            }
+
+            let boundary_pixel = 31;
+            let grass_weight = data[terrain_index(TerrainId::Grass) * layer_size
+                + height / 2 * width
+                + boundary_pixel];
+            let secondary_weight =
+                data[terrain_index(secondary) * layer_size + height / 2 * width + boundary_pixel];
+            assert!(grass_weight > 0);
+            assert!(secondary_weight > 0);
+        }
+    }
+
+    #[test]
+    fn missing_ground_cells_encode_zero_weights_for_the_fallback_mesh() {
+        let field = make_field(2, 1, &[None, None]);
+
+        assert!(
+            field
+                .to_weight_image()
+                .unwrap()
+                .data
+                .unwrap()
+                .iter()
+                .all(|weight| *weight == 0)
+        );
     }
 }
