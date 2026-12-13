@@ -1,6 +1,6 @@
 use bevy::prelude::*;
 
-use super::{LobbyAssignments, RawMovementIntent, SemanticAction, SemanticActionBuffer};
+use super::{LobbyAssignments, RawMovementIntent, SemanticActionBuffer};
 use crate::{
     model::{GameTuning, PlayerId},
     state::{GameState, GameplaySet},
@@ -30,27 +30,9 @@ impl MovementTransform {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub enum ActionBindingMapping {
-    #[default]
-    Standard,
-    SwapCastAndInteract,
-}
-
-impl ActionBindingMapping {
-    pub fn apply(self, action: SemanticAction) -> SemanticAction {
-        match (self, action) {
-            (Self::SwapCastAndInteract, SemanticAction::Cast) => SemanticAction::Interact,
-            (Self::SwapCastAndInteract, SemanticAction::Interact) => SemanticAction::Cast,
-            (Self::Standard, action) => action,
-        }
-    }
-}
-
 #[derive(Resource, Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct InputMappings {
     movement: [MovementTransform; 2],
-    actions: [ActionBindingMapping; 2],
     revision: u64,
 }
 
@@ -63,20 +45,8 @@ impl InputMappings {
         }
     }
 
-    pub fn set_actions(&mut self, player: PlayerId, mapping: ActionBindingMapping) {
-        let current = &mut self.actions[player_index(player)];
-        if *current != mapping {
-            *current = mapping;
-            self.revision += 1;
-        }
-    }
-
     pub fn movement(&self, player: PlayerId) -> MovementTransform {
         self.movement[player_index(player)]
-    }
-
-    pub fn map_action(&self, player: PlayerId, action: SemanticAction) -> SemanticAction {
-        self.actions[player_index(player)].apply(action)
     }
 
     pub fn revision(&self) -> u64 {
@@ -205,7 +175,6 @@ pub(super) fn controls_are_neutral(
                     gamepad.left_stick(),
                     gamepad.dpad(),
                     gamepad.pressed(GamepadButton::South),
-                    gamepad.pressed(GamepadButton::East),
                     deadzone,
                 ),
             },
@@ -217,7 +186,6 @@ pub(super) fn controls_are_neutral(
                     KeyCode::KeyS,
                     KeyCode::KeyD,
                     KeyCode::KeyF,
-                    KeyCode::KeyG,
                 ],
             ),
             super::DeviceBinding::KeyboardArrows => keyboard_controls_are_neutral(
@@ -228,7 +196,6 @@ pub(super) fn controls_are_neutral(
                     KeyCode::ArrowLeft,
                     KeyCode::ArrowRight,
                     KeyCode::KeyK,
-                    KeyCode::KeyL,
                 ],
             ),
         }
@@ -239,10 +206,9 @@ fn gamepad_controls_are_neutral(
     stick: Vec2,
     dpad: Vec2,
     cast_pressed: bool,
-    interact_pressed: bool,
     deadzone: f32,
 ) -> bool {
-    stick.length() <= deadzone && dpad == Vec2::ZERO && !cast_pressed && !interact_pressed
+    stick.length() <= deadzone && dpad == Vec2::ZERO && !cast_pressed
 }
 
 fn keyboard_controls_are_neutral<const N: usize>(
@@ -272,8 +238,8 @@ mod tests {
     use bevy::prelude::*;
 
     use super::{
-        ActionBindingMapping, InputGate, InputMappings, MovementTransform, advance_gate,
-        gamepad_controls_are_neutral, keyboard_controls_are_neutral, reset_gameplay_controls,
+        InputGate, InputMappings, MovementTransform, advance_gate, gamepad_controls_are_neutral,
+        keyboard_controls_are_neutral, reset_gameplay_controls,
     };
     use crate::{
         input::{
@@ -336,25 +302,6 @@ mod tests {
     }
 
     #[test]
-    fn action_binding_permutation_is_independent_and_restorable() {
-        let mut mappings = InputMappings::default();
-        mappings.set_actions(PlayerId::One, ActionBindingMapping::SwapCastAndInteract);
-        assert_eq!(
-            mappings.map_action(PlayerId::One, SemanticAction::Cast),
-            SemanticAction::Interact
-        );
-        assert_eq!(
-            mappings.map_action(PlayerId::Two, SemanticAction::Cast),
-            SemanticAction::Cast
-        );
-        mappings.set_actions(PlayerId::One, ActionBindingMapping::Standard);
-        assert_eq!(
-            mappings.map_action(PlayerId::One, SemanticAction::Cast),
-            SemanticAction::Cast
-        );
-    }
-
-    #[test]
     fn mapping_revisions_gate_until_all_controls_are_neutral_and_clear_stale_actions() {
         let mut gate = InputGate::default();
         let mut actions = super::SemanticActionBuffer::default();
@@ -389,7 +336,7 @@ mod tests {
         assignments.select_mode(LobbyMode::TwoKeyboards);
         let mut mappings = InputMappings::default();
         mappings.set_movement(PlayerId::One, MovementTransform::Rotate180);
-        mappings.set_actions(PlayerId::Two, ActionBindingMapping::SwapCastAndInteract);
+        mappings.set_movement(PlayerId::Two, MovementTransform::InvertY);
         let mut raw = RawMovementIntent::default();
         raw.set_for_test(PlayerId::One, Vec2::X);
         let mut mapped = MappedMovementIntent::default();
@@ -460,18 +407,14 @@ mod tests {
             Vec2::new(0.19, 0.0),
             Vec2::ZERO,
             false,
-            false,
             0.2
         ));
-        for (stick, dpad, cast, interact) in [
-            (Vec2::X, Vec2::ZERO, false, false),
-            (Vec2::ZERO, Vec2::Y, false, false),
-            (Vec2::ZERO, Vec2::ZERO, true, false),
-            (Vec2::ZERO, Vec2::ZERO, false, true),
+        for (stick, dpad, cast) in [
+            (Vec2::X, Vec2::ZERO, false),
+            (Vec2::ZERO, Vec2::Y, false),
+            (Vec2::ZERO, Vec2::ZERO, true),
         ] {
-            assert!(!gamepad_controls_are_neutral(
-                stick, dpad, cast, interact, 0.2
-            ));
+            assert!(!gamepad_controls_are_neutral(stick, dpad, cast, 0.2));
         }
 
         let mut keys = ButtonInput::default();

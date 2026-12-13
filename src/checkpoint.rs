@@ -5,7 +5,6 @@ use bevy::{ecs::system::SystemParam, prelude::*};
 use crate::{
     doors::{RuntimeButton, RuntimeDoor},
     features::{FeatureApplied, PendingFeatureRequests},
-    input::{SemanticAction, SemanticActionBuffer},
     model::{GameTuning, PlayerId, PlayerIdentity, StableObjectId},
     state::{GameState, GameplaySet},
     world::level::{
@@ -150,9 +149,11 @@ impl Plugin for CheckpointPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<CheckpointRuntime>()
             .init_resource::<PendingFeatureRequests>()
+            .init_resource::<InteractionContacts>()
+            .add_systems(OnEnter(GameState::Loading), clear_interaction_contacts)
             .add_systems(
                 Update,
-                interact_with_checkpoints
+                trigger_nearby_interactables
                     .in_set(GameplaySet::InteractionsAndTriggerCollection)
                     .run_if(in_state(GameState::Playing)),
             )
@@ -183,20 +184,29 @@ type RuntimeButtonSprites<'w, 's> = Query<
     (With<RuntimeButton>, Without<RuntimeDoor>),
 >;
 
+/// Interactables each player was within range of on the previous tick, so a
+/// trigger fires once on entry instead of every tick while a player stands there.
+#[derive(Resource, Default)]
+struct InteractionContacts([BTreeSet<StableObjectId>; 2]);
+
+fn clear_interaction_contacts(mut contacts: ResMut<InteractionContacts>) {
+    *contacts = InteractionContacts::default();
+}
+
 #[derive(SystemParam)]
 struct InteractionParams<'w, 's> {
     tuning: Res<'w, GameTuning>,
     players: Query<'w, 's, (&'static PlayerIdentity, &'static Transform)>,
     checkpoints: Query<'w, 's, &'static AuthoredCheckpoint>,
     runtime: ResMut<'w, CheckpointRuntime>,
-    actions: ResMut<'w, SemanticActionBuffer>,
+    contacts: ResMut<'w, InteractionContacts>,
     requests: ResMut<'w, PendingFeatureRequests>,
     geometry: ResMut<'w, CollisionGeometry>,
     doors: RuntimeDoorSprites<'w, 's>,
     buttons: RuntimeButtonSprites<'w, 's>,
 }
 
-fn interact_with_checkpoints(mut params: InteractionParams) {
+fn trigger_nearby_interactables(mut params: InteractionParams) {
     let interaction_range =
         params.tuning.interaction_range_tiles * params.tuning.tile_size_world_units;
     let max_distance_squared = interaction_range * interaction_range;
@@ -205,99 +215,94 @@ fn interact_with_checkpoints(mut params: InteractionParams) {
         .iter_mut()
         .map(|(button, _)| (button.id, button.door_id, button.bounds))
         .collect();
-    let pending_actions = params.actions.take_action(SemanticAction::Interact);
     let mut toggled_doors = HashSet::new();
     for player in PlayerId::ALL {
-        if !pending_actions.iter().any(|action| action.player == player) {
-            continue;
-        }
+        let slot = match player {
+            PlayerId::One => 0,
+            PlayerId::Two => 1,
+        };
         let Some(position) = params.players.iter().find_map(|(identity, transform)| {
             (identity.player_id() == player).then_some(transform.translation.truncate())
         }) else {
+            params.contacts.0[slot].clear();
             continue;
         };
-        let mut eligible: Vec<_> = params
+        let mut in_range: Vec<_> = params
             .checkpoints
             .iter()
             .filter_map(|checkpoint| {
-                if params.runtime.activation_state(checkpoint.id)
-                    != Some(CheckpointActivationState::Available)
-                {
-                    return None;
-                }
-                let distance_squared = squared_distance_to_bounds(position, checkpoint.bounds);
-                (distance_squared <= max_distance_squared).then_some((
-                    distance_squared,
-                    checkpoint.id,
-                    InteractionTarget::Checkpoint {
-                        id: checkpoint.id,
-                        feature_id: checkpoint.feature_id.clone(),
-                        bounds: checkpoint.bounds,
-                    },
-                ))
+                (squared_distance_to_bounds(position, checkpoint.bounds) <= max_distance_squared)
+                    .then_some((
+                        checkpoint.id,
+                        InteractionTarget::Checkpoint {
+                            id: checkpoint.id,
+                            feature_id: checkpoint.feature_id.clone(),
+                            bounds: checkpoint.bounds,
+                        },
+                    ))
             })
             .collect();
-        eligible.extend(button_data.iter().filter_map(|(id, door_id, bounds)| {
-            let distance_squared = squared_distance_to_bounds(position, *bounds);
-            (distance_squared <= max_distance_squared).then_some((
-                distance_squared,
-                *id,
-                InteractionTarget::Button { door_id: *door_id },
-            ))
+        in_range.extend(button_data.iter().filter_map(|(id, door_id, bounds)| {
+            (squared_distance_to_bounds(position, *bounds) <= max_distance_squared)
+                .then_some((*id, InteractionTarget::Button { door_id: *door_id }))
         }));
-        eligible.sort_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
-        let Some((_, _, target)) = eligible.into_iter().next() else {
-            continue;
-        };
-        match target {
-            InteractionTarget::Checkpoint {
-                id,
-                feature_id,
-                bounds,
-            } if params.runtime.begin_activation(id) => {
-                params
-                    .requests
-                    .enqueue_at(id, feature_id, (bounds.min + bounds.max) / 2.0);
-            }
-            InteractionTarget::Button { door_id } if toggled_doors.insert(door_id) => {
-                let mut changed_door = None;
-                for (mut door, mut sprite, mut visibility) in &mut params.doors {
-                    if door.id != door_id {
-                        continue;
-                    }
-                    door.is_open = !door.is_open;
-                    *visibility = if door.is_open {
-                        Visibility::Hidden
-                    } else {
-                        sprite.image = door.closed_image.clone();
-                        Visibility::Visible
-                    };
-                    changed_door = Some((door.is_open, door.bounds));
-                    break;
+        in_range.sort_by_key(|(id, _)| *id);
+        let current: BTreeSet<_> = in_range.iter().map(|(id, _)| *id).collect();
+        let previous = std::mem::replace(&mut params.contacts.0[slot], current);
+        for (_, target) in in_range
+            .into_iter()
+            .filter(|(id, _)| !previous.contains(id))
+        {
+            match target {
+                InteractionTarget::Checkpoint {
+                    id,
+                    feature_id,
+                    bounds,
+                } if params.runtime.begin_activation(id) => {
+                    params
+                        .requests
+                        .enqueue_at(id, feature_id, (bounds.min + bounds.max) / 2.0);
                 }
-                let Some((is_open, bounds)) = changed_door else {
-                    continue;
-                };
-                params.geometry.doors.retain(|door| door.id != door_id);
-                if !is_open {
-                    params.geometry.doors.push(DoorGeometry {
-                        id: door_id,
-                        bounds,
-                    });
-                    params.geometry.doors.sort_by_key(|door| door.id);
-                }
-                for (mut button, mut sprite) in &mut params.buttons {
-                    if button.door_id == door_id {
-                        button.is_pressed = is_open;
-                        sprite.image = if is_open {
-                            button.pressed_image.clone()
+                InteractionTarget::Button { door_id } if toggled_doors.insert(door_id) => {
+                    let mut changed_door = None;
+                    for (mut door, mut sprite, mut visibility) in &mut params.doors {
+                        if door.id != door_id {
+                            continue;
+                        }
+                        door.is_open = !door.is_open;
+                        *visibility = if door.is_open {
+                            Visibility::Hidden
                         } else {
-                            button.unpressed_image.clone()
+                            sprite.image = door.closed_image.clone();
+                            Visibility::Visible
                         };
+                        changed_door = Some((door.is_open, door.bounds));
+                        break;
+                    }
+                    let Some((is_open, bounds)) = changed_door else {
+                        continue;
+                    };
+                    params.geometry.doors.retain(|door| door.id != door_id);
+                    if !is_open {
+                        params.geometry.doors.push(DoorGeometry {
+                            id: door_id,
+                            bounds,
+                        });
+                        params.geometry.doors.sort_by_key(|door| door.id);
+                    }
+                    for (mut button, mut sprite) in &mut params.buttons {
+                        if button.door_id == door_id {
+                            button.is_pressed = is_open;
+                            sprite.image = if is_open {
+                                button.pressed_image.clone()
+                            } else {
+                                button.unpressed_image.clone()
+                            };
+                        }
                     }
                 }
+                InteractionTarget::Checkpoint { .. } | InteractionTarget::Button { .. } => {}
             }
-            InteractionTarget::Checkpoint { .. } | InteractionTarget::Button { .. } => {}
         }
     }
 }
@@ -337,13 +342,11 @@ mod tests {
 
     use super::{
         AuthoredCheckpoint, CheckpointActivationState, CheckpointId, CheckpointRuntime,
-        INITIAL_CHECKPOINT_CHARGES, finalize_checkpoint_activations, interact_with_checkpoints,
+        INITIAL_CHECKPOINT_CHARGES, InteractionContacts, finalize_checkpoint_activations,
+        trigger_nearby_interactables,
     };
     use crate::features::{FeatureApplied, PendingFeatureRequests, apply_feature_transactions};
-    use crate::input::{
-        ActionBindingMapping, ActionEdge, InputGate, InputMappings, MappedMovementIntent,
-        SemanticAction, SemanticActionBuffer,
-    };
+    use crate::input::{InputGate, InputMappings, MappedMovementIntent, SemanticActionBuffer};
     use crate::{
         doors::{RuntimeButton, RuntimeDoor},
         model::{
@@ -358,6 +361,9 @@ mod tests {
 
     #[derive(Resource, Default)]
     struct AppliedFeatures(Vec<FeatureApplied>);
+
+    /// Far from every fixture object so spawning never triggers an interactable.
+    const PARKED_POSITION: Vec2 = Vec2::new(-100_000.0, -100_000.0);
 
     fn collect_applied_features(
         mut reader: MessageReader<FeatureApplied>,
@@ -396,12 +402,13 @@ mod tests {
             .init_resource::<MappedMovementIntent>()
             .init_resource::<InputGate>()
             .init_resource::<SemanticActionBuffer>()
+            .init_resource::<InteractionContacts>()
             .init_resource::<AppliedFeatures>()
             .add_message::<FeatureApplied>()
             .add_systems(
                 Update,
                 (
-                    interact_with_checkpoints,
+                    trigger_nearby_interactables,
                     apply_feature_transactions,
                     collect_applied_features,
                     finalize_checkpoint_activations,
@@ -426,7 +433,7 @@ mod tests {
             app.world_mut().spawn((
                 PlayerIdentity::for_player(player),
                 AbilitySlots::starting_for(player.character()),
-                Transform::default(),
+                Transform::from_translation(PARKED_POSITION.extend(0.0)),
             ));
         }
         (app, checkpoints)
@@ -451,9 +458,8 @@ mod tests {
             .insert_resource(runtime)
             .insert_resource(definition.collision_geometry())
             .init_resource::<PendingFeatureRequests>()
-            .init_resource::<InputMappings>()
-            .init_resource::<SemanticActionBuffer>()
-            .add_systems(Update, interact_with_checkpoints);
+            .init_resource::<InteractionContacts>()
+            .add_systems(Update, trigger_nearby_interactables);
         for object in &definition.objects {
             match object {
                 LevelObject::Door { id, bounds, .. } => {
@@ -493,8 +499,10 @@ mod tests {
             }
         }
         for player in PlayerId::ALL {
-            app.world_mut()
-                .spawn((PlayerIdentity::for_player(player), Transform::default()));
+            app.world_mut().spawn((
+                PlayerIdentity::for_player(player),
+                Transform::from_translation(PARKED_POSITION.extend(0.0)),
+            ));
         }
         app
     }
@@ -543,16 +551,6 @@ mod tests {
             .get_mut::<Transform>(entity)
             .unwrap()
             .translation = position.extend(0.0);
-    }
-
-    fn push_mapped_action(app: &mut App, player: PlayerId, raw_action: SemanticAction) {
-        let action = app
-            .world()
-            .resource::<InputMappings>()
-            .map_action(player, raw_action);
-        app.world_mut()
-            .resource_mut::<SemanticActionBuffer>()
-            .push_for_test(ActionEdge { player, action });
     }
 
     #[test]
@@ -648,30 +646,10 @@ mod tests {
     }
 
     #[test]
-    fn walking_over_a_checkpoint_does_not_activate_it() {
+    fn entering_a_checkpoints_range_activates_it_without_any_button() {
         let (mut app, checkpoints) = checkpoint_test_app();
         let first = StableObjectId::new(LevelId::new(7), 6);
         set_player_position(&mut app, PlayerId::One, checkpoints[&6].0);
-
-        app.update();
-
-        let runtime = app.world().resource::<CheckpointRuntime>();
-        assert_eq!(runtime.current(), CheckpointId::Start);
-        assert_eq!(
-            runtime.activation_state(first),
-            Some(CheckpointActivationState::Available)
-        );
-    }
-
-    #[test]
-    fn remapped_interact_activates_the_nearest_checkpoint() {
-        let (mut app, checkpoints) = checkpoint_test_app();
-        let first = StableObjectId::new(LevelId::new(7), 6);
-        set_player_position(&mut app, PlayerId::One, checkpoints[&6].0);
-        app.world_mut()
-            .resource_mut::<InputMappings>()
-            .set_actions(PlayerId::One, ActionBindingMapping::SwapCastAndInteract);
-        push_mapped_action(&mut app, PlayerId::One, SemanticAction::Cast);
 
         app.update();
 
@@ -688,15 +666,9 @@ mod tests {
     }
 
     #[test]
-    fn interaction_outside_the_configured_range_does_nothing() {
-        let (mut app, checkpoints) = checkpoint_test_app();
+    fn staying_parked_away_from_checkpoints_does_nothing() {
+        let (mut app, _) = checkpoint_test_app();
         let first = StableObjectId::new(LevelId::new(7), 6);
-        set_player_position(
-            &mut app,
-            PlayerId::One,
-            checkpoints[&6].0 + Vec2::splat(256.0),
-        );
-        push_mapped_action(&mut app, PlayerId::One, SemanticAction::Interact);
 
         app.update();
 
@@ -709,31 +681,55 @@ mod tests {
     }
 
     #[test]
-    fn nearest_checkpoint_wins_and_equal_distance_uses_stable_id() {
+    fn a_checkpoint_outside_the_configured_range_does_not_activate() {
         let (mut app, checkpoints) = checkpoint_test_app();
         let first = StableObjectId::new(LevelId::new(7), 6);
-        let position = (checkpoints[&6].0 + checkpoints[&12].0) / 2.0;
-        set_player_position(&mut app, PlayerId::One, position);
-        app.world_mut()
-            .resource_mut::<GameTuning>()
-            .interaction_range_tiles = 64.0;
-        push_mapped_action(&mut app, PlayerId::One, SemanticAction::Interact);
+        set_player_position(
+            &mut app,
+            PlayerId::One,
+            checkpoints[&6].0 + Vec2::splat(256.0),
+        );
 
         app.update();
 
+        let runtime = app.world().resource::<CheckpointRuntime>();
+        assert_eq!(runtime.current(), CheckpointId::Start);
         assert_eq!(
-            app.world().resource::<CheckpointRuntime>().current(),
-            CheckpointId::Authored(first)
+            runtime.activation_state(first),
+            Some(CheckpointActivationState::Available)
         );
     }
 
     #[test]
-    fn simultaneous_interactions_activate_a_checkpoint_once() {
+    fn a_cancelled_activation_is_not_retried_while_the_player_stays_in_range() {
+        let (mut app, checkpoints) = checkpoint_test_app();
+        let first = StableObjectId::new(LevelId::new(7), 6);
+        let druid = player_entity(&mut app, PlayerId::Two);
+        app.world_mut().despawn(druid);
+        set_player_position(&mut app, PlayerId::One, checkpoints[&6].0);
+        app.update();
+        app.world_mut().spawn((
+            PlayerIdentity::for_player(PlayerId::Two),
+            AbilitySlots::starting_for(PlayerId::Two.character()),
+            Transform::from_translation(PARKED_POSITION.extend(0.0)),
+        ));
+
+        app.update();
+
+        assert_eq!(
+            app.world()
+                .resource::<CheckpointRuntime>()
+                .activation_state(first),
+            Some(CheckpointActivationState::Available)
+        );
+    }
+
+    #[test]
+    fn simultaneous_entries_activate_a_checkpoint_once() {
         let (mut app, checkpoints) = checkpoint_test_app();
         let first = StableObjectId::new(LevelId::new(7), 6);
         for player in PlayerId::ALL {
             set_player_position(&mut app, player, checkpoints[&6].0);
-            push_mapped_action(&mut app, player, SemanticAction::Interact);
         }
 
         app.update();
@@ -764,11 +760,9 @@ mod tests {
         let first = StableObjectId::new(LevelId::new(7), 6);
         let second = StableObjectId::new(LevelId::new(7), 12);
         set_player_position(&mut app, PlayerId::One, checkpoints[&6].0);
-        push_mapped_action(&mut app, PlayerId::One, SemanticAction::Interact);
         app.update();
 
         set_player_position(&mut app, PlayerId::One, checkpoints[&12].0);
-        push_mapped_action(&mut app, PlayerId::One, SemanticAction::Interact);
         app.update();
         assert_eq!(
             app.world().resource::<CheckpointRuntime>().current(),
@@ -776,7 +770,6 @@ mod tests {
         );
 
         set_player_position(&mut app, PlayerId::One, checkpoints[&6].0);
-        push_mapped_action(&mut app, PlayerId::One, SemanticAction::Interact);
         app.update();
 
         let runtime = app.world().resource::<CheckpointRuntime>();
@@ -794,7 +787,6 @@ mod tests {
         let druid = player_entity(&mut app, PlayerId::Two);
         app.world_mut().despawn(druid);
         set_player_position(&mut app, PlayerId::One, checkpoints[&6].0);
-        push_mapped_action(&mut app, PlayerId::One, SemanticAction::Interact);
 
         app.update();
 
@@ -816,9 +808,6 @@ mod tests {
         let position = button_center(&mut app, first_button);
         set_player_position(&mut app, PlayerId::One, position);
         set_player_position(&mut app, PlayerId::Two, position);
-        push_mapped_action(&mut app, PlayerId::One, SemanticAction::Interact);
-        push_mapped_action(&mut app, PlayerId::Two, SemanticAction::Interact);
-
         app.update();
 
         let door = door_entity(&mut app, red_door);
@@ -843,7 +832,6 @@ mod tests {
         let second_button = StableObjectId::new(LevelId::new(88), 10);
         let position = button_center(&mut app, second_button);
         set_player_position(&mut app, PlayerId::Two, position);
-        push_mapped_action(&mut app, PlayerId::Two, SemanticAction::Interact);
         app.update();
 
         assert!(!app.world().get::<RuntimeDoor>(door).unwrap().is_open);
@@ -863,5 +851,30 @@ mod tests {
             let sprite = app.world().get::<Sprite>(*entity).unwrap();
             !button.is_pressed && sprite.image.id() == button.unpressed_image.id()
         }));
+    }
+
+    #[test]
+    fn a_door_button_toggles_once_per_entry_not_every_tick() {
+        let mut app = door_interaction_test_app();
+        let red_door = StableObjectId::new(LevelId::new(88), 7);
+        let button = StableObjectId::new(LevelId::new(88), 9);
+        let position = button_center(&mut app, button);
+        let door = door_entity(&mut app, red_door);
+
+        set_player_position(&mut app, PlayerId::One, position);
+        app.update();
+        assert!(app.world().get::<RuntimeDoor>(door).unwrap().is_open);
+
+        app.update();
+        app.update();
+        assert!(app.world().get::<RuntimeDoor>(door).unwrap().is_open);
+
+        set_player_position(&mut app, PlayerId::One, PARKED_POSITION);
+        app.update();
+        assert!(app.world().get::<RuntimeDoor>(door).unwrap().is_open);
+
+        set_player_position(&mut app, PlayerId::One, position);
+        app.update();
+        assert!(!app.world().get::<RuntimeDoor>(door).unwrap().is_open);
     }
 }

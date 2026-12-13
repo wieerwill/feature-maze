@@ -4,8 +4,7 @@ use bevy::{ecs::system::SystemParam, prelude::*};
 
 use crate::{
     input::{
-        ActionBindingMapping, InputGate, InputMappings, MappedMovementIntent, MovementTransform,
-        SemanticActionBuffer,
+        InputGate, InputMappings, MappedMovementIntent, MovementTransform, SemanticActionBuffer,
     },
     model::{
         AbilityKind, AbilityPreset, AbilitySlots, CharacterKind, PlayerId, PlayerIdentity,
@@ -20,7 +19,6 @@ use crate::{
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct PlayerFeatureEffect {
     pub movement: Option<MovementTransform>,
-    pub actions: Option<ActionBindingMapping>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -145,7 +143,6 @@ impl Default for FeatureRegistry {
     fn default() -> Self {
         let inverted_movement = PlayerFeatureEffect {
             movement: Some(MovementTransform::Rotate180),
-            actions: None,
         };
         Self {
             features: BTreeMap::from([
@@ -199,9 +196,6 @@ fn prepare_feature_state(
     for (index, player) in PlayerId::ALL.into_iter().enumerate() {
         if let Some(movement) = definition.player_effects[index].movement {
             next.mappings.set_movement(player, movement);
-        }
-        if let Some(actions) = definition.player_effects[index].actions {
-            next.mappings.set_actions(player, actions);
         }
     }
     if definition.ability_exchange == Some(AbilityExchange::SwapCurrentSlots) {
@@ -398,8 +392,8 @@ mod tests {
     use crate::{
         abilities::AbilityResources,
         input::{
-            ActionBindingMapping, InputGate, InputMappings, MappedMovementIntent,
-            MovementTransform, SemanticAction, SemanticActionBuffer,
+            InputGate, InputMappings, MappedMovementIntent, MovementTransform, SemanticAction,
+            SemanticActionBuffer,
         },
         model::{AbilitySlots, CharacterKind, LevelId, PlayerId, PlayerIdentity, StableObjectId},
         player::{PlayerBody, PlayerFacing, PlayerMovementSegment},
@@ -553,7 +547,6 @@ mod tests {
                         player_effects: [
                             PlayerFeatureEffect {
                                 movement: Some(transform),
-                                actions: None,
                             },
                             PlayerFeatureEffect::default(),
                         ],
@@ -600,7 +593,6 @@ mod tests {
             invert.player_effects,
             [PlayerFeatureEffect {
                 movement: Some(MovementTransform::Rotate180),
-                actions: None,
             }; 2]
         );
         assert_eq!(invert.ability_exchange, None);
@@ -613,17 +605,13 @@ mod tests {
     }
 
     #[test]
-    fn definitions_include_both_players_and_combine_independent_categories() {
+    fn definitions_include_both_players_and_combine_movement_with_ability_exchange() {
         let definition = FeatureDefinition {
             player_effects: [
                 PlayerFeatureEffect {
                     movement: Some(MovementTransform::Rotate90),
-                    actions: Some(ActionBindingMapping::SwapCastAndInteract),
                 },
-                PlayerFeatureEffect {
-                    movement: None,
-                    actions: Some(ActionBindingMapping::Standard),
-                },
+                PlayerFeatureEffect { movement: None },
             ],
             ability_exchange: Some(AbilityExchange::SwapCurrentSlots),
         };
@@ -632,15 +620,7 @@ mod tests {
             definition.player_effects[0].movement,
             Some(MovementTransform::Rotate90)
         );
-        assert_eq!(
-            definition.player_effects[0].actions,
-            Some(ActionBindingMapping::SwapCastAndInteract)
-        );
         assert_eq!(definition.player_effects[1].movement, None);
-        assert_eq!(
-            definition.player_effects[1].actions,
-            Some(ActionBindingMapping::Standard)
-        );
         assert_eq!(
             definition.ability_exchange,
             Some(AbilityExchange::SwapCurrentSlots)
@@ -688,21 +668,16 @@ mod tests {
     }
 
     #[test]
-    fn independent_categories_preserve_unmentioned_mappings() {
+    fn unmentioned_movement_mappings_are_preserved() {
         let mut initial = InputMappings::default();
         initial.set_movement(PlayerId::One, MovementTransform::Rotate90);
-        initial.set_actions(PlayerId::One, ActionBindingMapping::SwapCastAndInteract);
         initial.set_movement(PlayerId::Two, MovementTransform::InvertY);
         let definition = FeatureDefinition {
             player_effects: [
                 PlayerFeatureEffect {
                     movement: Some(MovementTransform::Rotate180),
-                    actions: None,
                 },
-                PlayerFeatureEffect {
-                    movement: None,
-                    actions: Some(ActionBindingMapping::Standard),
-                },
+                PlayerFeatureEffect { movement: None },
             ],
             ability_exchange: None,
         };
@@ -718,20 +693,8 @@ mod tests {
             MovementTransform::Rotate180
         );
         assert_eq!(
-            prepared
-                .mappings
-                .map_action(PlayerId::One, SemanticAction::Cast),
-            SemanticAction::Interact
-        );
-        assert_eq!(
             prepared.mappings.movement(PlayerId::Two),
             MovementTransform::InvertY
-        );
-        assert_eq!(
-            prepared
-                .mappings
-                .map_action(PlayerId::Two, SemanticAction::Cast),
-            SemanticAction::Cast
         );
         assert_eq!(prepared.slots, slots);
     }
@@ -762,19 +725,15 @@ mod tests {
             .resource_mut::<SemanticActionBuffer>()
             .push_for_test(crate::input::ActionEdge {
                 player: PlayerId::Two,
-                action: SemanticAction::Interact,
+                action: SemanticAction::Cast,
             });
 
         let definition = FeatureDefinition {
             player_effects: [
                 PlayerFeatureEffect {
                     movement: Some(MovementTransform::Rotate180),
-                    actions: None,
                 },
-                PlayerFeatureEffect {
-                    movement: None,
-                    actions: Some(ActionBindingMapping::SwapCastAndInteract),
-                },
+                PlayerFeatureEffect { movement: None },
             ],
             ability_exchange: Some(AbilityExchange::SwapCurrentSlots),
         };
@@ -827,12 +786,6 @@ mod tests {
                 .resource::<InputMappings>()
                 .movement(PlayerId::Two),
             MovementTransform::InvertY
-        );
-        assert_eq!(
-            app.world()
-                .resource::<InputMappings>()
-                .map_action(PlayerId::Two, SemanticAction::Cast),
-            SemanticAction::Interact
         );
         assert_eq!(
             app.world()

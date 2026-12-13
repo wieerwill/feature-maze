@@ -1521,12 +1521,6 @@ mod tests {
             .get_mut::<Transform>(player)
             .expect("Witch should have a transform")
             .translation = ((checkpoint.1.min + checkpoint.1.max) / 2.0).extend(2.0);
-        app.world_mut()
-            .resource_mut::<SemanticActionBuffer>()
-            .push_for_test(ActionEdge {
-                player: PlayerId::One,
-                action: SemanticAction::Interact,
-            });
 
         app.update();
 
@@ -1712,10 +1706,6 @@ mod tests {
             actions.push_for_test(ActionEdge {
                 player: PlayerId::One,
                 action: SemanticAction::Cast,
-            });
-            actions.push_for_test(ActionEdge {
-                player: PlayerId::Two,
-                action: SemanticAction::Interact,
             });
         }
         set_frame_delta(&mut app, Duration::ZERO);
