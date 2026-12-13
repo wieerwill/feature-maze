@@ -30,6 +30,8 @@ pub struct TerrainBlendNoiseConfig {
     pub auto_variation_enabled: bool,
     pub patch_size_tiles: f32,
     pub patch_coverage: f32,
+    pub brightness_frequency: f32,
+    pub brightness_strength: f32,
 }
 
 impl Default for TerrainBlendNoiseConfig {
@@ -43,6 +45,8 @@ impl Default for TerrainBlendNoiseConfig {
             auto_variation_enabled: true,
             patch_size_tiles: 6.0,
             patch_coverage: 0.18,
+            brightness_frequency: 1.0 / 6.0,
+            brightness_strength: 0.06,
         }
     }
 }
@@ -108,6 +112,9 @@ pub struct TerrainBlendParams {
     world_size: Vec2,
     tile_size: Vec2,
     repetition_scales: [Vec4; TERRAIN_COUNT.div_ceil(4)],
+    brightness_frequency: f32,
+    brightness_strength: f32,
+    brightness_seed: u32,
 }
 
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
@@ -129,6 +136,8 @@ impl TerrainBlendMaterial {
         size_tiles: UVec2,
         tile_size_pixels: UVec2,
         registry: &TerrainTextureRegistry,
+        noise_config: TerrainBlendNoiseConfig,
+        noise_seed: u32,
     ) -> Self {
         let mut repetition_scales = [Vec4::ZERO; TERRAIN_COUNT.div_ceil(4)];
         for (index, terrain) in TerrainId::ALL.into_iter().enumerate() {
@@ -145,6 +154,9 @@ impl TerrainBlendMaterial {
                 world_size: size_tiles.as_vec2() * tile_size_pixels.as_vec2(),
                 tile_size: tile_size_pixels.as_vec2(),
                 repetition_scales,
+                brightness_frequency: noise_config.brightness_frequency,
+                brightness_strength: noise_config.brightness_strength,
+                brightness_seed: noise_seed,
             },
         }
     }
@@ -183,6 +195,10 @@ impl TerrainBlendField {
             noise_config,
             noise_config.seed ^ definition.id.get().wrapping_mul(0x9e37_79b9),
         )
+    }
+
+    pub(crate) fn noise_seed(&self) -> u32 {
+        self.noise_seed
     }
 
     fn from_cells(
@@ -653,6 +669,59 @@ mod tests {
             auto_variation_enabled: false,
             ..default()
         }
+    }
+
+    #[test]
+    fn brightness_variation_defaults_and_material_parameters_are_configurable() {
+        let defaults = TerrainBlendNoiseConfig::default();
+        assert_eq!(defaults.brightness_frequency, 1.0 / 6.0);
+        assert_eq!(defaults.brightness_strength, 0.06);
+
+        let config = TerrainBlendNoiseConfig {
+            brightness_frequency: 0.2,
+            brightness_strength: 0.12,
+            ..defaults
+        };
+        let material = TerrainBlendMaterial::new(
+            default(),
+            default(),
+            UVec2::splat(8),
+            UVec2::splat(32),
+            &TerrainTextureRegistry::default(),
+            config,
+            1234,
+        );
+
+        assert_eq!(material.params.brightness_frequency, 0.2);
+        assert_eq!(material.params.brightness_strength, 0.12);
+        assert_eq!(material.params.brightness_seed, 1234);
+    }
+
+    #[test]
+    fn brightness_noise_is_deterministic_bounded_and_breaks_the_texture_repeat_period() {
+        let config = TerrainBlendNoiseConfig::default();
+        let seed = 0x1234_5678;
+        let sample = |position_tiles: Vec2| {
+            1.0 + value_noise(position_tiles * config.brightness_frequency, seed)
+                * config.brightness_strength
+        };
+        let position = Vec2::new(-5.3, 1.7);
+        let first = sample(position);
+
+        assert_eq!(first, sample(position));
+        assert!((0.94..=1.06).contains(&first));
+        assert!((sample(position) - sample(position + Vec2::new(0.0001, 0.0))).abs() < 0.001);
+        assert!((sample(position) - sample(position + Vec2::new(6.0, 0.0))).abs() > 0.0001);
+
+        let disabled = TerrainBlendNoiseConfig {
+            brightness_strength: 0.0,
+            ..config
+        };
+        assert_eq!(
+            1.0 + value_noise(position * disabled.brightness_frequency, seed)
+                * disabled.brightness_strength,
+            1.0
+        );
     }
 
     fn terrain_junction_fixture() -> (LevelDefinition, TerrainBlendField) {

@@ -240,6 +240,8 @@ fn finish_level_load(
                             definition.size_tiles,
                             definition.tile_size_pixels,
                             &params.registry,
+                            *params.blend_noise,
+                            blend_field.noise_seed(),
                         ));
                         commands.spawn((
                             LevelOwned,
