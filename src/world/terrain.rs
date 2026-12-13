@@ -310,7 +310,7 @@ impl Default for TerrainTextureRegistry {
                 TerrainId::Mud,
                 definition(
                     terrain_asset_path(TerrainId::Mud),
-                    0.4,
+                    0.6,
                     &[TerrainId::Dirt, TerrainId::Bog, TerrainId::Water],
                 ),
             ),
@@ -318,7 +318,7 @@ impl Default for TerrainTextureRegistry {
                 TerrainId::Water,
                 definition(
                     terrain_asset_path(TerrainId::Water),
-                    0.4,
+                    0.45,
                     &[TerrainId::Mud, TerrainId::Bog],
                 ),
             ),
@@ -334,7 +334,7 @@ impl Default for TerrainTextureRegistry {
                 TerrainId::Bog,
                 definition(
                     terrain_asset_path(TerrainId::Bog),
-                    0.4,
+                    0.55,
                     &[
                         TerrainId::Mud,
                         TerrainId::Water,
@@ -765,6 +765,51 @@ mod tests {
         assert_eq!(configured.brightness, 0.9);
         assert_eq!(configured.transition_width, 0.25);
         assert_eq!(configured.compatible_secondary_terrains, [TerrainId::Dirt]);
+    }
+
+    #[test]
+    fn shoreline_uses_wetland_sources_compatible_terrains_and_tunable_widths() {
+        let mut registry = TerrainTextureRegistry::default();
+        let water = registry.entry(TerrainId::Water).unwrap();
+        let mud = registry.entry(TerrainId::Mud).unwrap();
+        let bog = registry.entry(TerrainId::Bog).unwrap();
+
+        assert!(water.asset_path.ends_with("clear-shallow-water-001.png"));
+        assert!(mud.asset_path.ends_with("bog-mud-001.png"));
+        assert!(bog.asset_path.ends_with("mossy-bog-mat-001.png"));
+        assert!(
+            water
+                .compatible_secondary_terrains
+                .contains(&TerrainId::Mud)
+        );
+        assert!(
+            water
+                .compatible_secondary_terrains
+                .contains(&TerrainId::Bog)
+        );
+        assert!(
+            mud.compatible_secondary_terrains
+                .contains(&TerrainId::Water)
+        );
+        assert!(
+            bog.compatible_secondary_terrains
+                .contains(&TerrainId::Water)
+        );
+        assert!(
+            bog.compatible_secondary_terrains
+                .contains(&TerrainId::MossyGrass)
+        );
+        assert_eq!(water.transition_width, 0.45);
+        assert_eq!(mud.transition_width, 0.6);
+        assert_eq!(bog.transition_width, 0.55);
+
+        let mut configured_mud = mud.clone();
+        configured_mud.transition_width = 0.7;
+        registry.register(TerrainId::Mud, configured_mud);
+        assert_eq!(
+            registry.entry(TerrainId::Mud).unwrap().transition_width,
+            0.7
+        );
     }
 
     #[test]

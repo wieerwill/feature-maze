@@ -735,6 +735,17 @@ mod tests {
         (definition, field)
     }
 
+    fn terrain_shoreline_fixture() -> (LevelDefinition, TerrainBlendField) {
+        let definition = LevelDefinition::load("assets/fixtures/terrain-shoreline.tmx")
+            .expect("terrain shoreline fixture should parse");
+        let field = TerrainBlendField::from_level(
+            &definition,
+            &TerrainTextureRegistry::default(),
+            TerrainBlendNoiseConfig::default(),
+        );
+        (definition, field)
+    }
+
     fn grid_boundary(definition: &LevelDefinition, x: u32, y: u32) -> Vec2 {
         let world_size = definition.size_tiles.as_vec2() * definition.tile_size_pixels.as_vec2();
         Vec2::new(
@@ -910,6 +921,131 @@ mod tests {
             assert!(three_way.weight(terrain) > 0.05);
         }
         assert_normalized(three_way);
+    }
+
+    #[test]
+    fn shoreline_fixture_blends_water_mud_bog_and_vegetation_without_changing_gameplay() {
+        let (definition, field) = terrain_shoreline_fixture();
+        let water_center = field
+            .sample_world(grid_boundary(&definition, 16, 11) + Vec2::new(16.0, -16.0))
+            .unwrap();
+        assert_eq!(water_center.weight(TerrainId::Water), 1.0);
+
+        let mut terrain_ids =
+            vec![None; (definition.size_tiles.x * definition.size_tiles.y) as usize];
+        for cell in &definition.ground_terrain {
+            terrain_ids[(cell.tile_position.y * definition.size_tiles.x + cell.tile_position.x)
+                as usize] = Some(cell.id);
+        }
+        let terrain_at = |x: u32, y: u32| terrain_ids[(y * definition.size_tiles.x + x) as usize];
+        let mut has_water_mud_blend = false;
+        let mut has_water_bog_lichen_overlap = false;
+        let mut checked_mud_edge_continuity = false;
+        let mut checked_bog_edge_continuity = false;
+        let mut shoreline_water_weights = Vec::new();
+
+        for cell in definition
+            .ground_terrain
+            .iter()
+            .filter(|cell| cell.id == TerrainId::Water)
+        {
+            let x = cell.tile_position.x;
+            let y = cell.tile_position.y;
+            for (dx, dy) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
+                let neighbor_x = x as i32 + dx;
+                let neighbor_y = y as i32 + dy;
+                if neighbor_x < 0
+                    || neighbor_y < 0
+                    || neighbor_x >= definition.size_tiles.x as i32
+                    || neighbor_y >= definition.size_tiles.y as i32
+                {
+                    continue;
+                }
+                let neighbor = terrain_at(neighbor_x as u32, neighbor_y as u32);
+                if !matches!(neighbor, Some(TerrainId::Mud | TerrainId::Bog)) {
+                    continue;
+                }
+                let boundary = match (dx, dy) {
+                    (-1, 0) => grid_boundary(&definition, x, y) + Vec2::new(0.0, -16.0),
+                    (1, 0) => grid_boundary(&definition, x + 1, y) + Vec2::new(0.0, -16.0),
+                    (0, -1) => grid_boundary(&definition, x, y) + Vec2::new(16.0, 0.0),
+                    (0, 1) => grid_boundary(&definition, x, y + 1) + Vec2::new(16.0, 0.0),
+                    _ => unreachable!(),
+                };
+                let weights = field.sample_world(boundary).unwrap();
+                assert_normalized(weights);
+                if neighbor == Some(TerrainId::Mud) {
+                    if !checked_mud_edge_continuity {
+                        assert_continuous_near(&field, boundary);
+                        checked_mud_edge_continuity = true;
+                    }
+                    has_water_mud_blend |= weights.weight(TerrainId::Water) > 0.05
+                        && weights.weight(TerrainId::Mud) > 0.05;
+                }
+                if neighbor == Some(TerrainId::Bog) {
+                    if !checked_bog_edge_continuity {
+                        assert_continuous_near(&field, boundary);
+                        checked_bog_edge_continuity = true;
+                    }
+                    has_water_bog_lichen_overlap |= weights.weight(TerrainId::Water) > 0.05
+                        && weights.weight(TerrainId::Lichen) > 0.02;
+                }
+                shoreline_water_weights.push(weights.weight(TerrainId::Water));
+            }
+        }
+
+        let min_water = shoreline_water_weights
+            .iter()
+            .copied()
+            .fold(f32::INFINITY, f32::min);
+        let max_water = shoreline_water_weights
+            .iter()
+            .copied()
+            .fold(f32::NEG_INFINITY, f32::max);
+        assert!(max_water - min_water > 0.02);
+        assert!(has_water_mud_blend);
+        assert!(has_water_bog_lichen_overlap);
+
+        let gameplay_geometry = definition.collision_geometry();
+        assert_eq!(gameplay_geometry.solids.len(), 1);
+        assert_eq!(gameplay_geometry.traversals.len(), 1);
+        assert_eq!(
+            gameplay_geometry.traversals[0].allowed_character,
+            crate::model::CharacterKind::Witch
+        );
+        assert_eq!(definition.collision_geometry(), gameplay_geometry);
+    }
+
+    #[test]
+    fn shoreline_transition_widths_follow_registry_configuration() {
+        let (definition, _) = terrain_shoreline_fixture();
+        let mut registry = TerrainTextureRegistry::default();
+        let field = TerrainBlendField::from_level(
+            &definition,
+            &registry,
+            TerrainBlendNoiseConfig::default(),
+        );
+        assert_eq!(
+            field.transition_width(TerrainId::Water, TerrainId::Mud),
+            0.6
+        );
+        assert_eq!(
+            field.transition_width(TerrainId::Water, TerrainId::Bog),
+            0.55
+        );
+
+        let mut mud = registry.entry(TerrainId::Mud).unwrap().clone();
+        mud.transition_width = 0.7;
+        registry.register(TerrainId::Mud, mud);
+        let customized = TerrainBlendField::from_level(
+            &definition,
+            &registry,
+            TerrainBlendNoiseConfig::default(),
+        );
+        assert_eq!(
+            customized.transition_width(TerrainId::Water, TerrainId::Mud),
+            0.7
+        );
     }
 
     #[test]
