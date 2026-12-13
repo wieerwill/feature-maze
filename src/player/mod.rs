@@ -161,7 +161,8 @@ fn animate_player_sprites(
         let is_moving = movement.start.distance_squared(movement.end) > f32::EPSILON;
         advance_player_sprite_animation(&mut animation, is_moving, time.delta_secs());
         if facing.0 != Vec2::ZERO {
-            transform.rotation = Quat::from_rotation_z(sprite_rotation(facing.0));
+            transform.rotation =
+                Quat::from_rotation_z(sprite_rotation(identity.character(), facing.0));
         }
         let Some(atlas) = sprite.texture_atlas.as_mut() else {
             continue;
@@ -200,8 +201,13 @@ fn player_sprite_index(character: CharacterKind, frame_index: usize) -> usize {
     row * PLAYER_SPRITE_COLUMNS as usize + frame_index.min(PLAYER_SPRITE_COLUMNS as usize - 1)
 }
 
-fn sprite_rotation(facing: Vec2) -> f32 {
-    facing.y.atan2(facing.x) - std::f32::consts::FRAC_PI_2
+fn sprite_rotation(character: CharacterKind, facing: Vec2) -> f32 {
+    let rotation = facing.y.atan2(facing.x) - std::f32::consts::FRAC_PI_2;
+    rotation
+        + match character {
+            CharacterKind::Witch => std::f32::consts::PI,
+            CharacterKind::Druid => 0.0,
+        }
 }
 
 fn resolve_pair_movement_with_camera(
@@ -449,10 +455,16 @@ mod tests {
     #[test]
     fn sprite_rotation_follows_top_down_movement_direction() {
         let half_pi = std::f32::consts::FRAC_PI_2;
-        assert!(sprite_rotation(Vec2::Y).abs() < 0.001);
-        assert!((sprite_rotation(Vec2::X) + half_pi).abs() < 0.001);
-        assert!((sprite_rotation(Vec2::NEG_Y) + std::f32::consts::PI).abs() < 0.001);
-        assert!((sprite_rotation(Vec2::NEG_X) - half_pi).abs() < 0.001);
+        assert!(sprite_rotation(CharacterKind::Druid, Vec2::Y).abs() < 0.001);
+        assert!((sprite_rotation(CharacterKind::Druid, Vec2::X) + half_pi).abs() < 0.001);
+        assert!(
+            (sprite_rotation(CharacterKind::Druid, Vec2::NEG_Y) + std::f32::consts::PI).abs()
+                < 0.001
+        );
+        assert!((sprite_rotation(CharacterKind::Druid, Vec2::NEG_X) - half_pi).abs() < 0.001);
+        assert!(
+            (sprite_rotation(CharacterKind::Witch, Vec2::Y) - std::f32::consts::PI).abs() < 0.001
+        );
     }
 
     #[test]
@@ -501,7 +513,7 @@ mod tests {
 
         let transform = app.world().get::<Transform>(player).unwrap();
         assert!(
-            (transform.rotation.to_euler(EulerRot::ZYX).0 + std::f32::consts::FRAC_PI_2).abs()
+            (transform.rotation.to_euler(EulerRot::ZYX).0 - std::f32::consts::FRAC_PI_2).abs()
                 < 0.001
         );
         assert_eq!(
@@ -523,7 +535,7 @@ mod tests {
 
         let transform = app.world().get::<Transform>(player).unwrap();
         assert!(
-            (transform.rotation.to_euler(EulerRot::ZYX).0 + std::f32::consts::FRAC_PI_2).abs()
+            (transform.rotation.to_euler(EulerRot::ZYX).0 - std::f32::consts::FRAC_PI_2).abs()
                 < 0.001
         );
         assert_eq!(
