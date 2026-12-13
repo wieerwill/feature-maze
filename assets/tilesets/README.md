@@ -6,6 +6,7 @@
 - Map and collision grid: 32x32 world units per tile; player bodies are 32x32 units.
 - Pixel density: the licensed 64px atlas is reduced by 2x with nearest-neighbor filtering.
 - Terrain sheets remain at 1024x1024 and are exposed as 32px atlas cells without resampling.
+- The supplied ancient-courtyard atlas is exposed as regular 32px cells and stays outside terrain blending.
 - The Sokoban atlas retains its Kenney palette; terrain sheets retain their supplied colors and shading without processing.
 - Layer order: `Ground`, `Decoration`, `Collision`, `Traversal`, `Gameplay`.
 - Camera: fixed 32-tile width and 18-tile view height; the default level is taller so it can scroll north.
@@ -20,6 +21,13 @@ copied as `LICENSE-CC0.txt` beside the derivative.
 co-op game takes collision and traversal rules from its own map object layers.
 The production progression maps that use this tileset are under
 `assets/levels/`, starting with `level-001.tmx`.
+
+`ancient-courtyard-001.tsx` exposes the supplied 1024x1024 courtyard wall
+atlas as a regular 32x32-cell tileset. Every production level loads it next to
+the paths and other environment tiles. Paint it on `Decoration` to keep its
+hard edges; it is not part of the `Ground Terrain` Wang set and will not blend
+with neighboring terrain. Painted tiles are visual only: add matching objects
+on `Collision` wherever the wall should block players.
 
 ## Existing map and tile workflow
 
@@ -48,6 +56,10 @@ and run `tiled`. Tiled edits the finite orthogonal TMX maps directly. A TMX
 references a TSX by a relative path, and the TSX maps tile IDs to regions in a
 local PNG. The authored TMX, TSX, and PNG files are the runtime inputs; there is
 no additional export or build step for ground tiles.
+
+Run `nix develop .#assets -c just courtyard-tiles-check` to check the atlas
+dimensions, verify every production map's tileset reference and global ID
+range, and open the TSX and production maps with Tiled.
 
 `Ground` and `Decoration` are visual tile layers. Their tile IDs do not create
 gameplay collision. `Collision`, `Traversal`, and `Gameplay` are separate

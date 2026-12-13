@@ -6,6 +6,7 @@
   <property name="time_limit_seconds" type="int" value="300"/>
  </properties>
  <tileset firstgid="1" source="../tilesets/sokoban-32.tsx"/>
+ <tileset firstgid="105" source="../tilesets/ancient-courtyard-001.tsx"/>
  <layer id="1" name="Ground" width="32" height="40">
   <data encoding="csv">
 89,89,89,89,89,89,89,89,89,89,89,89,89,89,89,89,89,89,89,89,89,89,89,89,89,89,89,89,89,89,89,89,

@@ -75,7 +75,8 @@ mod tests {
             .expect("default level should resolve its relative tileset and image");
 
         assert_eq!((map.width, map.height), (32, 40));
-        assert_eq!(map.tilesets().len(), 2);
+        assert_eq!(map.tilesets().len(), 3);
+        assert_eq!(map.tilesets()[2].name, "ancient-courtyard-001");
     }
 
     #[test]
@@ -86,7 +87,8 @@ mod tests {
             .expect("production map should resolve its relative tileset and image");
 
         assert_eq!((map.width, map.height), (32, 40));
-        assert_eq!(map.tilesets().len(), 2);
+        assert_eq!(map.tilesets().len(), 3);
+        assert_eq!(map.tilesets()[2].name, "ancient-courtyard-001");
         assert_eq!(map.tilesets()[1].wang_sets.len(), 1);
         assert_eq!(map.tilesets()[1].wang_sets[0].wang_colors.len(), 10);
         assert_eq!(map.tilesets()[1].wang_sets[0].wang_tiles.len(), 10);

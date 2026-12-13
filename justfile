@@ -130,6 +130,36 @@ terrain-tiles-check:
     tiled --evaluate ai/scripts/verify-tiled-terrain.js assets/levels/level-001.tmx assets/tiles/terrain-registry.tsv "$result_file"
     test "$(cat "$result_file")" = "PASS"
 
+courtyard-tiles-check:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    atlas="assets/tilesets/ancient-courtyard-001.tsx"
+    image="assets/ancient-courtyard-001.png"
+    grep -Fq 'tilewidth="32" tileheight="32" tilecount="1024" columns="32"' "$atlas"
+    grep -Fq '<image source="../ancient-courtyard-001.png" width="1024" height="1024"/>' "$atlas"
+    metadata="$(identify -regard-warnings -format '%m|%w|%h' "$image")"
+    if [[ "$metadata" != "PNG|1024|1024" ]]; then
+      printf 'Invalid courtyard atlas image: %s\n' "$metadata" >&2
+      exit 1
+    fi
+    for level in assets/levels/level-*.tmx; do
+      first_gid=105
+      if [[ "$level" == "assets/levels/level-001.tmx" ]]; then
+        first_gid=115
+      fi
+      expected="<tileset firstgid=\"$first_gid\" source=\"../tilesets/ancient-courtyard-001.tsx\"/>"
+      if ! grep -Fq "$expected" "$level"; then
+        printf 'Missing courtyard tileset or unexpected firstgid in %s\n' "$level" >&2
+        exit 1
+      fi
+      duplicate_gids="$(grep -o 'firstgid="[0-9]*"' "$level" | sort | uniq -d)"
+      if [[ -n "$duplicate_gids" ]]; then
+        printf 'Overlapping tileset global IDs in %s: %s\n' "$level" "$duplicate_gids" >&2
+        exit 1
+      fi
+    done
+    tiled --quit "$atlas" assets/levels/level-*.tmx
+
 terrain-preview MAP="fixtures/level-schema.tmx":
     FEATURE_LABYRINTH_LEVEL="{{MAP}}" cargo run
 
