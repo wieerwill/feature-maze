@@ -1222,7 +1222,7 @@ mod tests {
     }
 
     #[test]
-    fn level_001_has_safe_spawns_goal_checkpoint_and_red_destructible() {
+    fn level_001_has_safe_spawns_goal_and_red_destructible() {
         let level = LevelDefinition::load_validated(
             "assets/levels/level-001.tmx",
             &["invert_controls", "swap_abilities"],
@@ -1266,52 +1266,10 @@ mod tests {
                 .iter()
                 .any(|object| matches!(object, LevelObject::Destructible { id, color: AbilityKind::RedFireball, .. } if id.object() == 42))
         );
-        let (checkpoint_id, checkpoint_bounds) = level
-            .objects
-            .iter()
-            .find_map(|object| match object {
-                LevelObject::Checkpoint {
-                    id,
-                    feature_id,
-                    bounds,
-                } if feature_id.as_str() == "swap_abilities" => Some((*id, *bounds)),
-                _ => None,
-            })
-            .expect("production level should include the ability exchange checkpoint");
-        assert_eq!(
-            checkpoint_bounds.max - checkpoint_bounds.min,
-            Vec2::splat(64.0)
-        );
-        let respawns: Vec<_> = level
-            .objects
-            .iter()
-            .filter_map(|object| match object {
-                LevelObject::Respawn {
-                    checkpoint_id,
-                    character,
-                    position,
-                    ..
-                } => Some((*checkpoint_id, *character, *position)),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(respawns.len(), 2);
-        assert!(
-            respawns
-                .iter()
-                .any(|(_, character, _)| *character == CharacterKind::Witch)
-        );
-        assert!(
-            respawns
-                .iter()
-                .any(|(_, character, _)| *character == CharacterKind::Druid)
-        );
-        assert!(
-            respawns
-                .iter()
-                .all(|(id, _, _)| *id == checkpoint_id.object())
-        );
-        assert!(respawns[0].2.distance(respawns[1].2) >= 32.0);
+        assert!(!level.objects.iter().any(|object| matches!(
+            object,
+            LevelObject::Checkpoint { .. } | LevelObject::Respawn { .. }
+        )));
         assert_eq!(
             geometry.bounds,
             Some(WorldRect {
@@ -1322,7 +1280,7 @@ mod tests {
     }
 
     #[test]
-    fn level_001_lets_both_characters_reach_checkpoint_and_goal() {
+    fn level_001_lets_both_characters_reach_goal() {
         let level = LevelDefinition::load_validated(
             "assets/levels/level-001.tmx",
             &["invert_controls", "swap_abilities"],
@@ -1356,14 +1314,6 @@ mod tests {
                 })
                 .unwrap()
         };
-        let checkpoint = level
-            .objects
-            .iter()
-            .find_map(|object| match object {
-                LevelObject::Checkpoint { bounds, .. } => Some(*bounds),
-                _ => None,
-            })
-            .unwrap();
         let goal = level
             .objects
             .iter()
@@ -1386,13 +1336,6 @@ mod tests {
             (CharacterKind::Witch, witch_spawn),
             (CharacterKind::Druid, druid_spawn),
         ] {
-            assert!(production_path_exists(
-                &geometry,
-                character,
-                start,
-                checkpoint,
-                &[stone],
-            ));
             assert!(production_path_exists(
                 &geometry,
                 character,

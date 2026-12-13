@@ -1491,7 +1491,12 @@ mod tests {
 
     #[test]
     fn checkpoint_feature_activation_preserves_static_terrain_blend_field() {
-        let (mut app, definition) = m2_fixture_test_app(LevelLifecycleConfig::default());
+        let config = LevelLifecycleConfig {
+            definition_path: "assets/fixtures/level-schema.tmx".into(),
+            asset_path: "fixtures/level-schema.tmx".into(),
+            ..default()
+        };
+        let (mut app, definition) = m2_fixture_test_app(config);
         let checkpoint = definition
             .objects
             .iter()
