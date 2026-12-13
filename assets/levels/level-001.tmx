@@ -5,6 +5,7 @@
   <property name="level_id" type="int" value="8"/>
  </properties>
  <tileset firstgid="1" source="../tilesets/sokoban-32.tsx"/>
+ <tileset firstgid="105" source="../tilesets/terrain/terrain-brush.tsx"/>
  <layer id="1" name="Ground" width="32" height="40">
   <data encoding="csv">
 89,89,89,89,89,89,89,89,89,89,89,89,89,89,89,91,89,89,89,89,89,89,89,89,89,89,89,89,89,89,89,89,

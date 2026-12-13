@@ -60,10 +60,10 @@ Export and author workflow:
 
 Start Tiled from the repository root with `nix develop -c tiled`. From an active Nix shell, run `tiled`.
 
-Regenerate the supplied ground-texture TSX metadata with `nix develop .#assets -c just terrain-tiles`; run `nix develop .#assets -c just terrain-tiles-check` to verify repeatability and Tiled compatibility. These tilesets reference the original high-resolution source images and do not modify production maps.
+Regenerate the supplied ground-texture TSX metadata and combined Terrain Brush tileset with `nix develop .#assets -c just terrain-tiles`; run `nix develop .#assets -c just terrain-tiles-check` to verify repeatability and Tiled compatibility. The combined `terrain-brush.tsx` offers every registered visual terrain in one Wang set and stores its `terrain_id` on each tile. `level-001.tmx` references it so the set is available when the map opens. The generated swatches come from the original terrain images; no existing production tiles are replaced.
 
 1. Create or open a Tiled project rooted at `assets/`. The default level uses the co-op object classes and does not require importing reflected Bevy types.
-2. Use File > Open File in Project to open `levels/level-001.tmx` and inspect the Ground, Decoration, Collision, Traversal, and Gameplay layers, relative tileset path, object classes, and spawn points. This is the default start level and the map to build on. `fixtures/level-schema.tmx` is only for parser tests.
+2. Use File > Open File in Project to open `levels/level-001.tmx` and inspect the Ground, Decoration, Collision, Traversal, and Gameplay layers, relative tileset paths, object classes, and spawn points. This is the default start level and the map to build on. Choose the Terrain Brush and a terrain from the `Terrain` set to paint on Ground. `fixtures/level-schema.tmx` is only for parser tests.
 3. Create a finite orthogonal map with 32-pixel tiles, 32 columns, and the layer and object-class schema above. Add `level_id` and `initial_preset_id`, then save the next production map in order, starting with `assets/levels/level-005.tmx`.
 4. Keep the TSX and its PNG under `assets/tilesets/` with relative paths. For class and property names, follow the table exactly; the game validates these values when loading a level. The loader reads Tiled properties directly, so reflected Bevy types are not needed for these gameplay object classes.
 

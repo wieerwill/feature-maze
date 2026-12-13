@@ -72,7 +72,7 @@ mod tests {
             .expect("default level should resolve its relative tileset and image");
 
         assert_eq!((map.width, map.height), (32, 40));
-        assert_eq!(map.tilesets().len(), 1);
+        assert_eq!(map.tilesets().len(), 2);
     }
 
     #[test]
@@ -83,7 +83,10 @@ mod tests {
             .expect("production map should resolve its relative tileset and image");
 
         assert_eq!((map.width, map.height), (32, 40));
-        assert_eq!(map.tilesets().len(), 1);
+        assert_eq!(map.tilesets().len(), 2);
+        assert_eq!(map.tilesets()[1].wang_sets.len(), 1);
+        assert_eq!(map.tilesets()[1].wang_sets[0].wang_colors.len(), 10);
+        assert_eq!(map.tilesets()[1].wang_sets[0].wang_tiles.len(), 10);
         let layers: Vec<_> = map.layers().collect();
         assert_eq!(
             layers

@@ -10,6 +10,7 @@ use bevy_ecs_tiled::{
 };
 
 use crate::model::{AbilityKind, CharacterKind, LevelId, StableObjectId};
+use crate::world::terrain::TerrainId;
 
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct FeatureId(String);
@@ -60,6 +61,12 @@ pub struct BarrierGeometry {
 pub struct BarrierState {
     pub id: StableObjectId,
     pub color: AbilityKind,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct GroundTerrain {
+    pub tile_position: UVec2,
+    pub id: TerrainId,
 }
 
 #[derive(Resource, Clone, Debug, Default, PartialEq)]
@@ -121,6 +128,7 @@ pub struct LevelDefinition {
     pub size_tiles: UVec2,
     pub tile_size_pixels: UVec2,
     pub initial_preset: PresetId,
+    pub ground_terrain: Vec<GroundTerrain>,
     pub objects: Vec<LevelObject>,
 }
 
@@ -408,6 +416,7 @@ impl LevelDefinition {
         .map(PresetId)?;
 
         let mut objects = Vec::new();
+        let mut ground_terrain = Vec::new();
         let mut layer_names = HashSet::new();
         for layer in map.layers() {
             if layer.offset_x != 0.0 || layer.offset_y != 0.0 {
@@ -445,6 +454,35 @@ impl LevelDefinition {
                 ));
             }
             let Some(object_layer) = layer.as_object_layer() else {
+                if layer.name == "Ground" {
+                    let tile_layer = layer.as_tile_layer().expect("validated tile layer");
+                    for y in 0..map.height as i32 {
+                        for x in 0..map.width as i32 {
+                            let Some(tile) = tile_layer
+                                .get_tile(x, y)
+                                .and_then(|layer_tile| layer_tile.get_tile())
+                            else {
+                                continue;
+                            };
+                            let Some(value) = tile.properties.get("terrain_id") else {
+                                continue;
+                            };
+                            let PropertyValue::StringValue(terrain_id) = value else {
+                                return Err(format!(
+                                    "{} Ground tile ({x}, {y}): terrain_id must be a string",
+                                    map.source.display()
+                                ));
+                            };
+                            let id = TerrainId::parse(terrain_id).map_err(|error| {
+                                format!("{} Ground tile ({x}, {y}): {error}", map.source.display())
+                            })?;
+                            ground_terrain.push(GroundTerrain {
+                                tile_position: UVec2::new(x as u32, y as u32),
+                                id,
+                            });
+                        }
+                    }
+                }
                 continue;
             };
             let layer_offset = Vec2::new(layer.offset_x, layer.offset_y);
@@ -547,6 +585,7 @@ impl LevelDefinition {
             size_tiles: UVec2::new(map.width, map.height),
             tile_size_pixels: UVec2::new(map.tile_width, map.tile_height),
             initial_preset,
+            ground_terrain,
             objects,
         })
     }
@@ -756,10 +795,11 @@ mod tests {
     use bevy::prelude::Vec2;
 
     use super::{
-        CollisionGeometry, LevelDefinition, LevelObject, LevelRegistry, WorldRect,
+        CollisionGeometry, GroundTerrain, LevelDefinition, LevelObject, LevelRegistry, WorldRect,
         safe_player_position,
     };
     use crate::model::{AbilityKind, CharacterKind, LevelId, StableObjectId};
+    use crate::world::terrain::TerrainId;
 
     fn production_path_exists(
         geometry: &CollisionGeometry,
@@ -877,6 +917,15 @@ mod tests {
         assert_eq!(level.id, LevelId::new(7));
         assert_eq!(level.size_tiles, bevy::prelude::UVec2::new(32, 18));
         assert_eq!(level.initial_preset.as_str(), "intro_default");
+        let expected_terrain: Vec<_> = TerrainId::ALL
+            .into_iter()
+            .enumerate()
+            .map(|(x, id)| GroundTerrain {
+                tile_position: bevy::prelude::UVec2::new(x as u32, 0),
+                id,
+            })
+            .collect();
+        assert_eq!(level.ground_terrain, expected_terrain);
         assert!(level.objects.iter().any(|object| matches!(
             object,
             LevelObject::Trap { feature_id, .. } if feature_id.as_str() == "invert_controls"

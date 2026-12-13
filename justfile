@@ -33,6 +33,12 @@ terrain-tiles:
     set -euo pipefail
     output_dir="assets/tilesets/terrain"
     mkdir -p "$output_dir/previews"
+    temp_dir="$(mktemp -d)"
+    trap 'rm -rf "$temp_dir"' EXIT
+    brush_tiles=()
+    terrain_ids=()
+    terrain_labels=()
+    terrain_colors=()
     while IFS=$'\t' read -r terrain_id asset_path; do
       [[ "$terrain_id" == "terrain_id" ]] && continue
       source="assets/$asset_path"
@@ -54,7 +60,60 @@ terrain-tiles:
      <image source="../../$asset_path" width="$width" height="$height"/>
     </tileset>
     EOF
+      case "$terrain_id" in
+        grass) terrain_label="Grass"; brush_color="#79bd5f" ;;
+        mossy_grass) terrain_label="Mossy Grass"; brush_color="#73955b" ;;
+        dark_grass) terrain_label="Dark Grass"; brush_color="#4b633e" ;;
+        mud) terrain_label="Mud"; brush_color="#8b664a" ;;
+        water) terrain_label="Water"; brush_color="#5b9fd2" ;;
+        dirt) terrain_label="Dirt"; brush_color="#a27b50" ;;
+        bog) terrain_label="Bog"; brush_color="#78894d" ;;
+        leaf_litter) terrain_label="Leaf Litter"; brush_color="#a4623e" ;;
+        lichen) terrain_label="Lichen"; brush_color="#5f9a78" ;;
+        mixed_ground) terrain_label="Mixed Ground"; brush_color="#899452" ;;
+        *) printf 'No Tiled terrain palette color for %s\n' "$terrain_id" >&2; exit 1 ;;
+      esac
+      terrain_ids+=("$terrain_id")
+      terrain_labels+=("$terrain_label")
+      terrain_colors+=("$brush_color")
+      magick "$source" -crop 32x32+0+0 +repage "$temp_dir/$terrain_id.png"
+      brush_tiles+=("$temp_dir/$terrain_id.png")
     done < assets/tiles/terrain-registry.tsv
+    terrain_count=${#brush_tiles[@]}
+    columns=5
+    rows=$(((terrain_count + columns - 1) / columns))
+    magick montage "${brush_tiles[@]}" -tile "${columns}x${rows}" -geometry 32x32+0+0 -background none "$output_dir/terrain-brush-32.png"
+    cat > "$output_dir/terrain-brush.tsx" <<EOF
+    <?xml version="1.0" encoding="UTF-8"?>
+    <tileset version="1.10" tiledversion="1.12.2" name="terrain-brush" tilewidth="32" tileheight="32" tilecount="$terrain_count" columns="$columns">
+     <image source="terrain-brush-32.png" width="$((columns * 32))" height="$((rows * 32))"/>
+    EOF
+    for index in "${!terrain_ids[@]}"; do
+      cat >> "$output_dir/terrain-brush.tsx" <<EOF
+      <tile id="$index">
+       <properties><property name="terrain_id" type="string" value="${terrain_ids[$index]}"/></properties>
+      </tile>
+    EOF
+    done
+    cat >> "$output_dir/terrain-brush.tsx" <<'EOF'
+     <wangsets>
+      <wangset name="Terrain" type="corner" tile="-1">
+    EOF
+    for index in "${!terrain_ids[@]}"; do
+      cat >> "$output_dir/terrain-brush.tsx" <<EOF
+       <wangcolor name="${terrain_labels[$index]}" color="${terrain_colors[$index]}" tile="-1" probability="1"/>
+    EOF
+    done
+    for index in "${!terrain_ids[@]}"; do
+      wang_index=$((index + 1))
+      wang_id="0,$wang_index,0,$wang_index,0,$wang_index,0,$wang_index"
+      printf '    <wangtile tileid="%s" wangid="%s"/>\n' "$index" "$wang_id" >> "$output_dir/terrain-brush.tsx"
+    done
+    cat >> "$output_dir/terrain-brush.tsx" <<'EOF'
+      </wangset>
+     </wangsets>
+    </tileset>
+    EOF
 
 terrain-tiles-check:
     #!/usr/bin/env bash
@@ -66,7 +125,7 @@ terrain-tiles-check:
     cp -R "$output_dir" "$temp_dir/first"
     just terrain-tiles
     diff -ru "$temp_dir/first" "$output_dir"
-    tiled --quit "$output_dir"/*.tsx
+    tiled --quit "$output_dir"/*.tsx assets/levels/level-001.tmx
 
 ai-chat:
   ./ai/scripts/llama-chat.sh
