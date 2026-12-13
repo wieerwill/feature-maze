@@ -3,6 +3,7 @@
  <properties>
   <property name="initial_preset_id" value="intro_default"/>
   <property name="level_id" type="int" value="10"/>
+  <property name="time_limit_seconds" type="int" value="300"/>
  </properties>
  <tileset firstgid="1" source="../tilesets/sokoban-32.tsx"/>
  <layer id="1" name="Ground" width="32" height="40">

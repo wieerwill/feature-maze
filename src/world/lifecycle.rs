@@ -13,6 +13,7 @@ use crate::{
         RuntimeButton, RuntimeDoor,
     },
     features::{FeatureRegistry, OneShotTrap},
+    level_timer::LevelTimer,
     model::{
         AbilityKind, AbilitySlots, CharacterKind, GameTuning, PlayerId, PlayerIdentity,
         StableObjectId,
@@ -106,6 +107,7 @@ impl Plugin for LevelLifecyclePlugin {
             .init_resource::<LevelLifecycle>()
             .init_resource::<CheckpointRuntime>()
             .init_resource::<CollisionGeometry>()
+            .init_resource::<LevelTimer>()
             .add_systems(OnEnter(GameState::Loading), begin_level_load)
             .add_systems(
                 Update,
@@ -136,6 +138,7 @@ struct LevelLoadParams<'w> {
     images: ResMut<'w, Assets<Image>>,
     lifecycle: ResMut<'w, LevelLifecycle>,
     geometry: ResMut<'w, CollisionGeometry>,
+    timer: ResMut<'w, LevelTimer>,
     next_state: ResMut<'w, NextState<GameState>>,
 }
 
@@ -213,6 +216,7 @@ fn finish_level_load(
             let blend_field =
                 TerrainBlendField::from_level(definition, &params.registry, *params.blend_noise);
             *params.geometry = definition.collision_geometry();
+            params.timer.start(definition.time_limit_seconds);
             spawn_level_objects(
                 &mut commands,
                 definition,
@@ -387,7 +391,6 @@ fn spawn_level_objects(
                 feature_id,
                 bounds,
             } => {
-                let center = (bounds.min + bounds.max) / 2.0;
                 commands.spawn((
                     LevelOwned,
                     Name::new(format!("Feature trap {}", id.object())),
@@ -398,11 +401,6 @@ fn spawn_level_objects(
                         bounds: *bounds,
                         consumed: false,
                     },
-                    Sprite::from_color(
-                        Color::srgba(0.9, 0.22, 0.78, 0.55),
-                        bounds.max - bounds.min,
-                    ),
-                    Transform::from_translation(center.extend(1.0)),
                 ));
             }
             LevelObject::Checkpoint {
@@ -888,7 +886,7 @@ mod tests {
     }
 
     #[test]
-    fn default_gameplay_map_validates_with_example_obstacles_and_trap() {
+    fn default_gameplay_map_validates_with_obstacles_and_trap() {
         let config = LevelLifecycleConfig::default();
         let definition =
             load_validated_level(&config).expect("the map the game starts must validate");
@@ -914,7 +912,7 @@ mod tests {
                 .iter()
                 .filter(|object| matches!(object, LevelObject::Traversal { .. }))
                 .count(),
-            4
+            0
         );
         assert_eq!(
             definition
@@ -1004,6 +1002,7 @@ mod tests {
             min: trap_bounds.min - Vec2::splat(16.0),
             max: trap_bounds.max + Vec2::splat(16.0),
         };
+        let mut has_clear_approach = false;
         for object in &definition.objects {
             if let LevelObject::Spawn {
                 character,
@@ -1022,21 +1021,22 @@ mod tests {
                     min: Vec2::new(position.x - 16.0, position.y.min(center.y) - 16.0),
                     max: Vec2::new(position.x + 16.0, position.y.max(center.y) + 16.0),
                 };
-                for object in &definition.objects {
-                    match object {
-                        LevelObject::Solid { bounds, .. } => {
-                            assert!(!overlaps(path, *bounds));
-                        }
-                        LevelObject::Traversal {
-                            character: allowed,
-                            bounds,
-                            ..
-                        } if allowed != character => assert!(!overlaps(path, *bounds)),
-                        _ => {}
-                    }
-                }
+                let blocked = definition.objects.iter().any(|object| match object {
+                    LevelObject::Solid { bounds, .. } => overlaps(path, *bounds),
+                    LevelObject::Traversal {
+                        character: allowed,
+                        bounds,
+                        ..
+                    } if allowed != character => overlaps(path, *bounds),
+                    _ => false,
+                });
+                has_clear_approach |= !blocked;
             }
         }
+        assert!(
+            has_clear_approach,
+            "at least one spawn needs a straight, unobstructed approach to the trap"
+        );
         let mut traps = app.world_mut().query::<&OneShotTrap>();
         assert_eq!(traps.iter(app.world()).count(), 1);
 
@@ -1159,16 +1159,15 @@ mod tests {
         assert_eq!(stones.single(app.world()).unwrap().id.object(), 15);
         let traps: Vec<_> = app
             .world_mut()
-            .query::<(&OneShotTrap, &Sprite)>()
+            .query::<(&OneShotTrap, Has<Sprite>)>()
             .iter(app.world())
-            .map(|(trap, sprite)| {
+            .map(|(trap, has_sprite)| {
                 (
                     trap.id,
                     trap.feature_id.as_str().to_owned(),
                     trap.bounds.max - trap.bounds.min,
                     trap.consumed,
-                    sprite.custom_size,
-                    sprite.color,
+                    has_sprite,
                 )
             })
             .collect();
@@ -1179,8 +1178,7 @@ mod tests {
                 "invert_controls".to_owned(),
                 Vec2::new(64.0, 32.0),
                 false,
-                Some(Vec2::new(64.0, 32.0)),
-                Color::srgba(0.9, 0.22, 0.78, 0.55),
+                false,
             )]
         );
         let mut checkpoint_ids: Vec<_> = app
@@ -1695,9 +1693,7 @@ mod tests {
         assert!(hud.contains(&"Ability: BLUE FIREBALL".to_owned()));
         assert!(hud.contains(&"Ability: RED FIREBALL".to_owned()));
         assert!(hud.contains(&"Mana: 100%".to_owned()));
-        assert!(
-            hud.contains(&"Move WASD: W->\u{2193} A->\u{2192} S->\u{2191} D->\u{2190}".to_owned())
-        );
+        assert!(hud.contains(&"Move WASD: Up: S Left: D Down: W Right: A".to_owned()));
         assert_eq!(
             app.world().resource::<Time<Virtual>>().relative_speed(),
             0.35

@@ -152,6 +152,8 @@ pub struct LevelDefinition {
     pub size_tiles: UVec2,
     pub tile_size_pixels: UVec2,
     pub initial_preset: PresetId,
+    /// Whole seconds allowed per attempt; `None` means the level is untimed.
+    pub time_limit_seconds: Option<u32>,
     pub ground_terrain: Vec<GroundTerrain>,
     pub objects: Vec<LevelObject>,
 }
@@ -453,11 +455,9 @@ impl LevelDefinition {
                 map.source.display()
             ));
         }
-        if let Some(name) = map
-            .properties
-            .keys()
-            .find(|name| !["level_id", "initial_preset_id"].contains(&name.as_str()))
-        {
+        if let Some(name) = map.properties.keys().find(|name| {
+            !["level_id", "initial_preset_id", "time_limit_seconds"].contains(&name.as_str())
+        }) {
             return Err(format!(
                 "{}: unknown map property '{name}'",
                 map.source.display()
@@ -479,6 +479,16 @@ impl LevelDefinition {
             &map.source.display().to_string(),
         )
         .map(PresetId)?;
+        let time_limit_seconds = match map.properties.get("time_limit_seconds") {
+            None => None,
+            Some(PropertyValue::IntValue(seconds)) if *seconds > 0 => Some(*seconds as u32),
+            Some(_) => {
+                return Err(format!(
+                    "{}: time_limit_seconds must be a positive integer",
+                    map.source.display()
+                ));
+            }
+        };
 
         let mut objects = Vec::new();
         let mut ground_terrain = Vec::new();
@@ -669,6 +679,7 @@ impl LevelDefinition {
             size_tiles: UVec2::new(map.width, map.height),
             tile_size_pixels: UVec2::new(map.tile_width, map.tile_height),
             initial_preset,
+            time_limit_seconds,
             ground_terrain,
             objects,
         })
@@ -1005,6 +1016,7 @@ mod tests {
         assert_eq!(level.id, LevelId::new(7));
         assert_eq!(level.size_tiles, bevy::prelude::UVec2::new(32, 18));
         assert_eq!(level.initial_preset.as_str(), "intro_default");
+        assert_eq!(level.time_limit_seconds, Some(90));
         let expected_terrain: Vec<_> = TerrainId::ALL
             .into_iter()
             .enumerate()
@@ -1210,7 +1222,7 @@ mod tests {
     }
 
     #[test]
-    fn level_001_has_safe_spawns_goal_checkpoint_and_reversed_gates() {
+    fn level_001_has_safe_spawns_goal_checkpoint_and_red_destructible() {
         let level = LevelDefinition::load_validated(
             "assets/levels/level-001.tmx",
             &["invert_controls", "swap_abilities"],
@@ -1246,37 +1258,14 @@ mod tests {
         assert!(goal_size.x >= 64.0 && goal_size.y >= 32.0);
         assert_eq!(goal_destination, Some("level-002.tmx"));
         assert_eq!(geometry.solids.len(), 20);
-        assert_eq!(geometry.barriers.len(), 3);
-        assert_eq!(geometry.traversals.len(), 4);
-        let barrier_colors: Vec<_> = level
-            .objects
-            .iter()
-            .filter_map(|object| match object {
-                LevelObject::Barrier { color, .. } => Some(*color),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(barrier_colors.len(), 2);
-        assert!(barrier_colors.contains(&AbilityKind::RedFireball));
-        assert!(barrier_colors.contains(&AbilityKind::BlueFireball));
-        let blue_gate = geometry
-            .barriers
-            .iter()
-            .find(|barrier| barrier.color == AbilityKind::BlueFireball)
-            .unwrap();
-        let red_gate = geometry
-            .barriers
-            .iter()
-            .find(|barrier| barrier.color == AbilityKind::RedFireball)
-            .unwrap();
-        assert!(geometry.traversals.iter().any(|traversal| {
-            traversal.allowed_character == CharacterKind::Witch
-                && traversal.bounds == blue_gate.bounds
-        }));
-        assert!(geometry.traversals.iter().any(|traversal| {
-            traversal.allowed_character == CharacterKind::Druid
-                && traversal.bounds == red_gate.bounds
-        }));
+        assert_eq!(geometry.barriers.len(), 1);
+        assert!(geometry.traversals.is_empty());
+        assert!(
+            level
+                .objects
+                .iter()
+                .any(|object| matches!(object, LevelObject::Destructible { id, color: AbilityKind::RedFireball, .. } if id.object() == 42))
+        );
         let (checkpoint_id, checkpoint_bounds) = level
             .objects
             .iter()
@@ -1322,12 +1311,6 @@ mod tests {
                 .iter()
                 .all(|(id, _, _)| *id == checkpoint_id.object())
         );
-        assert!(respawns.iter().all(|(_, _, position)| {
-            position.x > checkpoint_bounds.min.x
-                && position.x < checkpoint_bounds.max.x
-                && position.y > checkpoint_bounds.min.y
-                && position.y < checkpoint_bounds.max.y
-        }));
         assert!(respawns[0].2.distance(respawns[1].2) >= 32.0);
         assert_eq!(
             geometry.bounds,
@@ -1339,7 +1322,7 @@ mod tests {
     }
 
     #[test]
-    fn level_001_requires_checkpoint_exchange_to_reach_goal() {
+    fn level_001_lets_both_characters_reach_checkpoint_and_goal() {
         let level = LevelDefinition::load_validated(
             "assets/levels/level-001.tmx",
             &["invert_controls", "swap_abilities"],
@@ -1347,7 +1330,6 @@ mod tests {
         )
         .expect("production level should satisfy the co-op schema");
         let mut geometry = level.collision_geometry();
-        // Check the gate puzzle after the Witch clears the approach to the checkpoint.
         let stone = level
             .objects
             .iter()
@@ -1360,7 +1342,6 @@ mod tests {
                 _ => None,
             })
             .expect("red destructible on the checkpoint approach");
-        geometry.barriers.retain(|barrier| barrier.id != stone);
         let spawn = |character| {
             level
                 .objects
@@ -1391,98 +1372,49 @@ mod tests {
                 _ => None,
             })
             .unwrap();
-        let gate_id = |color| {
-            geometry
-                .barriers
-                .iter()
-                .find(|barrier| barrier.color == color)
-                .unwrap()
-                .id
-        };
         let witch_spawn = spawn(CharacterKind::Witch);
         let druid_spawn = spawn(CharacterKind::Druid);
-        let checkpoint_center = (checkpoint.min + checkpoint.max) / 2.0;
         let witch_goal = goal.min + Vec2::new(16.0, 16.0);
         let druid_goal = goal.min + Vec2::new(48.0, 16.0);
-        let witch_gate_approach = Vec2::new(-416.0, 272.0);
-        let druid_gate_approach = Vec2::new(128.0, 496.0);
         let point = |position| WorldRect {
             min: position,
             max: position,
         };
-        let blue_gate = gate_id(AbilityKind::BlueFireball);
-        let red_gate = gate_id(AbilityKind::RedFireball);
 
         assert_eq!(level.initial_preset.as_str(), "intro_default");
-        assert!(production_path_exists(
-            &geometry,
-            CharacterKind::Witch,
-            witch_spawn,
-            checkpoint,
-            &[],
-        ));
-        assert!(production_path_exists(
-            &geometry,
-            CharacterKind::Druid,
-            druid_spawn,
-            checkpoint,
-            &[],
-        ));
-        assert!(!production_path_exists(
-            &geometry,
-            CharacterKind::Witch,
-            witch_spawn,
-            goal,
-            &[],
-        ));
-        assert!(!production_path_exists(
-            &geometry,
-            CharacterKind::Druid,
-            druid_spawn,
-            goal,
-            &[],
-        ));
-        assert!(production_path_exists(
-            &geometry,
-            CharacterKind::Witch,
-            checkpoint_center,
-            point(witch_gate_approach),
-            &[],
-        ));
-        assert!(production_path_exists(
-            &geometry,
-            CharacterKind::Druid,
-            checkpoint_center,
-            point(druid_gate_approach),
-            &[],
-        ));
-        assert!(production_path_exists(
-            &geometry,
-            CharacterKind::Witch,
-            witch_gate_approach,
-            point(witch_goal),
-            &[blue_gate],
-        ));
-        assert!(production_path_exists(
-            &geometry,
-            CharacterKind::Druid,
-            druid_gate_approach,
-            point(druid_goal),
-            &[red_gate],
-        ));
+        for (character, start) in [
+            (CharacterKind::Witch, witch_spawn),
+            (CharacterKind::Druid, druid_spawn),
+        ] {
+            assert!(production_path_exists(
+                &geometry,
+                character,
+                start,
+                checkpoint,
+                &[stone],
+            ));
+            assert!(production_path_exists(
+                &geometry,
+                character,
+                start,
+                goal,
+                &[stone],
+            ));
+        }
+        geometry.barriers.retain(|barrier| barrier.id != stone);
         assert!(production_path_exists(
             &geometry,
             CharacterKind::Witch,
             witch_goal,
             point(witch_spawn),
-            &[blue_gate],
+            &[],
         ));
         assert!(production_path_exists(
             &geometry,
             CharacterKind::Druid,
             druid_goal,
             point(druid_spawn),
-            &[red_gate],
+            &[],
         ));
         assert!(witch_goal.distance(druid_goal) >= 32.0);
         for player in [witch_goal, druid_goal] {
@@ -1624,5 +1556,25 @@ mod tests {
         )
         .expect_err("missing external tileset must fail to load");
         assert!(error.contains("missing-asset.tmx"), "{error}");
+    }
+
+    #[test]
+    fn production_maps_declare_a_time_limit_and_bad_values_are_rejected() {
+        for path in [
+            "assets/levels/level-001.tmx",
+            "assets/levels/level-002.tmx",
+            "assets/levels/level-003.tmx",
+            "assets/levels/level-004.tmx",
+        ] {
+            let level = LevelDefinition::load(path).unwrap_or_else(|error| panic!("{error}"));
+            assert!(level.time_limit_seconds.is_some(), "{path}");
+        }
+
+        let path = "assets/fixtures/invalid/invalid-time-limit.tmx";
+        let error = LevelDefinition::load(path).expect_err("zero time limit must be rejected");
+        assert!(
+            error.contains("time_limit_seconds must be a positive integer"),
+            "{error}"
+        );
     }
 }

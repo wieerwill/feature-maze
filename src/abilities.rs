@@ -958,7 +958,7 @@ mod tests {
     }
 
     #[test]
-    fn matching_projectiles_open_both_level_001_gates_from_their_character_routes() {
+    fn red_projectile_destroys_level_001_destructible_stone() {
         let level = LevelDefinition::load_validated(
             "assets/levels/level-001.tmx",
             &["invert_controls", "swap_abilities"],
@@ -987,20 +987,6 @@ mod tests {
             ));
         }
 
-        let blue_shot = app
-            .world_mut()
-            .spawn((
-                Projectile {
-                    owner: PlayerId::One,
-                    ability: AbilityKind::BlueFireball,
-                    direction: Vec2::Y,
-                    has_reflected: false,
-                    remaining_range_world_units: 1000.0,
-                    remaining_lifetime_seconds: 5.0,
-                },
-                Transform::from_xyz(-432.0, 256.0, 2.0),
-            ))
-            .id();
         let red_shot = app
             .world_mut()
             .spawn((
@@ -1012,20 +998,21 @@ mod tests {
                     remaining_range_world_units: 1000.0,
                     remaining_lifetime_seconds: 5.0,
                 },
-                Transform::from_xyz(112.0, 480.0, 2.0),
+                Transform::from_xyz(-32.0, -448.0, 2.0),
             ))
             .id();
 
         advance_collision_test_app(&mut app);
 
         let mut barriers = app.world_mut().query::<&BarrierState>();
-        let remaining = barriers.single(app.world()).unwrap();
-        assert_eq!(remaining.id.object(), 42);
-        assert!(app.world().get::<Projectile>(blue_shot).is_none());
+        assert_eq!(barriers.iter(app.world()).count(), 0);
         assert!(app.world().get::<Projectile>(red_shot).is_none());
-        let colliders = &app.world().resource::<CollisionGeometry>().barriers;
-        assert_eq!(colliders.len(), 1);
-        assert_eq!(colliders[0].id, remaining.id);
+        assert!(
+            app.world()
+                .resource::<CollisionGeometry>()
+                .barriers
+                .is_empty()
+        );
     }
 
     #[test]

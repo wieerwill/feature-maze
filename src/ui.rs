@@ -3,6 +3,7 @@ use bevy::prelude::*;
 use crate::{
     abilities::AbilityResources,
     input::{DeviceBinding, InputMappings, LobbyAssignments, MovementTransform, SemanticAction},
+    level_timer::LevelTimer,
     model::{AbilityKind, AbilitySlot, AbilitySlots, CharacterKind, PlayerId, PlayerIdentity},
     state::{GameState, GameplaySet},
 };
@@ -10,9 +11,16 @@ use crate::{
 const HUD_PANEL_WIDTH_PERCENT: f32 = 42.0;
 const HUD_PANEL_MARGIN_PERCENT: f32 = 2.0;
 const HUD_PANEL_MAX_WIDTH: f32 = 432.0;
+const TIMER_WARNING_SECONDS: f32 = 10.0;
 
 #[derive(Component)]
 struct PlayerHud;
+
+#[derive(Component)]
+struct LevelTimerPanel;
+
+#[derive(Component)]
+struct LevelTimerText;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum HudLineKind {
@@ -33,8 +41,9 @@ pub struct HudPlugin;
 
 impl Plugin for HudPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, spawn_player_huds)
-            .add_systems(Update, update_hud_visibility)
+        app.init_resource::<LevelTimer>()
+            .add_systems(Startup, (spawn_player_huds, spawn_level_timer_hud))
+            .add_systems(Update, (update_hud_visibility, update_level_timer_hud))
             .add_systems(
                 Update,
                 update_player_huds
@@ -42,6 +51,56 @@ impl Plugin for HudPlugin {
                     .run_if(in_state(GameState::Playing)),
             );
     }
+}
+
+fn spawn_level_timer_hud(mut commands: Commands) {
+    commands.spawn((
+        Name::new("level timer HUD"),
+        LevelTimerPanel,
+        Node {
+            position_type: PositionType::Absolute,
+            right: percent(HUD_PANEL_MARGIN_PERCENT),
+            top: percent(HUD_PANEL_MARGIN_PERCENT),
+            padding: UiRect::axes(px(12), px(6)),
+            ..default()
+        },
+        BackgroundColor(Color::srgba(0.05, 0.07, 0.08, 0.92)),
+        Visibility::Hidden,
+        ZIndex(100),
+        children![(
+            LevelTimerText,
+            Text::new("TIME 0:00"),
+            TextFont::from_font_size(22.0),
+            TextColor(Color::srgb(0.96, 0.96, 0.9)),
+        )],
+    ));
+}
+
+fn update_level_timer_hud(
+    state: Res<State<GameState>>,
+    timer: Res<LevelTimer>,
+    mut panel: Single<&mut Visibility, With<LevelTimerPanel>>,
+    mut text: Single<(&mut Text, &mut TextColor), With<LevelTimerText>>,
+) {
+    let remaining = timer
+        .remaining_seconds()
+        .filter(|_| matches!(*state.get(), GameState::Playing | GameState::Paused));
+    let Some(remaining) = remaining else {
+        **panel = Visibility::Hidden;
+        return;
+    };
+    **panel = Visibility::Visible;
+    *text.0 = Text::new(format_time(remaining));
+    *text.1 = TextColor(if remaining <= TIMER_WARNING_SECONDS {
+        Color::srgb(1.0, 0.35, 0.3)
+    } else {
+        Color::srgb(0.96, 0.96, 0.9)
+    });
+}
+
+fn format_time(remaining_seconds: f32) -> String {
+    let seconds = remaining_seconds.ceil() as u32;
+    format!("TIME {}:{:02}", seconds / 60, seconds % 60)
 }
 
 fn spawn_player_huds(mut commands: Commands) {
@@ -205,28 +264,28 @@ fn ability_label(ability: Option<AbilityKind>) -> (String, Color) {
 fn movement_line(binding: Option<DeviceBinding>, transform: MovementTransform) -> String {
     let (device, keys) = match binding {
         Some(DeviceBinding::KeyboardWASD) => ("WASD", ["W", "A", "S", "D"]),
-        Some(DeviceBinding::KeyboardArrows) => ("Arrows", ["↑", "←", "↓", "→"]),
-        Some(DeviceBinding::Gamepad(_)) => ("Stick/D-pad", ["↑", "←", "↓", "→"]),
+        Some(DeviceBinding::KeyboardArrows) => ("Arrows", ["^", "<", "v", ">"]),
+        Some(DeviceBinding::Gamepad(_)) => ("Stick/D-pad", ["^", "<", "v", ">"]),
         None => return "Move: unavailable".to_owned(),
     };
     let directions = [Vec2::Y, Vec2::NEG_X, Vec2::NEG_Y, Vec2::X];
-    let outputs = directions.map(|direction| direction_arrow(transform.apply(direction)));
-    let [up, left, down, right] = keys;
-    let [mapped_up, mapped_left, mapped_down, mapped_right] = outputs;
-    format!(
-        "Move {device}: {up}->{mapped_up} {left}->{mapped_left} {down}->{mapped_down} {right}->{mapped_right}"
-    )
+    let mut keys_by_output = [""; 4];
+    for (key, direction) in keys.into_iter().zip(directions) {
+        keys_by_output[output_index(transform.apply(direction))] = key;
+    }
+    let [up, left, down, right] = keys_by_output;
+    format!("Move {device}: Up: {up} Left: {left} Down: {down} Right: {right}")
 }
 
-fn direction_arrow(direction: Vec2) -> &'static str {
+fn output_index(direction: Vec2) -> usize {
     if direction.y > 0.0 {
-        "↑"
-    } else if direction.y < 0.0 {
-        "↓"
+        0
     } else if direction.x < 0.0 {
-        "←"
+        1
+    } else if direction.y < 0.0 {
+        2
     } else {
-        "→"
+        3
     }
 }
 
@@ -261,7 +320,7 @@ mod tests {
 
     use super::{
         HUD_PANEL_MARGIN_PERCENT, HUD_PANEL_MAX_WIDTH, HUD_PANEL_WIDTH_PERCENT, HudLine,
-        HudLineKind, ability_label, action_line, movement_line, update_player_huds,
+        HudLineKind, ability_label, action_line, format_time, movement_line, update_player_huds,
     };
     use crate::{
         abilities::AbilityResources,
@@ -279,14 +338,14 @@ mod tests {
                 Some(DeviceBinding::KeyboardWASD),
                 MovementTransform::Identity,
             ),
-            "Move WASD: W->↑ A->← S->↓ D->→"
+            "Move WASD: Up: W Left: A Down: S Right: D"
         );
         assert_eq!(
             movement_line(
                 Some(DeviceBinding::KeyboardWASD),
                 MovementTransform::Rotate90,
             ),
-            "Move WASD: W->← A->↓ S->→ D->↑"
+            "Move WASD: Up: D Left: W Down: A Right: S"
         );
     }
 
@@ -297,14 +356,14 @@ mod tests {
                 Some(DeviceBinding::KeyboardArrows),
                 MovementTransform::InvertY,
             ),
-            "Move Arrows: ↑->↓ ←->← ↓->↑ →->→"
+            "Move Arrows: Up: v Left: < Down: ^ Right: >"
         );
         assert_eq!(
             movement_line(
                 Some(DeviceBinding::Gamepad(Entity::PLACEHOLDER)),
                 MovementTransform::Identity,
             ),
-            "Move Stick/D-pad: ↑->↑ ←->← ↓->↓ →->→"
+            "Move Stick/D-pad: Up: ^ Left: < Down: v Right: >"
         );
     }
 
@@ -347,6 +406,14 @@ mod tests {
         assert_eq!(red_label, "Ability: RED FIREBALL");
         assert_eq!(blue_label, "Ability: BLUE FIREBALL");
         assert_ne!(red_color, blue_color);
+    }
+
+    #[test]
+    fn timer_text_rounds_up_to_whole_seconds() {
+        assert_eq!(format_time(90.0), "TIME 1:30");
+        assert_eq!(format_time(61.2), "TIME 1:02");
+        assert_eq!(format_time(0.3), "TIME 0:01");
+        assert_eq!(format_time(0.0), "TIME 0:00");
     }
 
     #[test]
@@ -401,7 +468,7 @@ mod tests {
 
         assert_eq!(
             app.world().get::<Text>(movement).unwrap().0,
-            "Move WASD: W->↑ A->← S->↓ D->→"
+            "Move WASD: Up: W Left: A Down: S Right: D"
         );
         assert_eq!(
             app.world().get::<Text>(actions).unwrap().0,
@@ -417,7 +484,7 @@ mod tests {
 
         assert_eq!(
             app.world().get::<Text>(movement).unwrap().0,
-            "Move WASD: W->↓ A->→ S->↑ D->←"
+            "Move WASD: Up: S Left: D Down: W Right: A"
         );
         assert_eq!(
             app.world().get::<Text>(actions).unwrap().0,
