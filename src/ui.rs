@@ -205,28 +205,28 @@ fn ability_label(ability: Option<AbilityKind>) -> (String, Color) {
 fn movement_line(binding: Option<DeviceBinding>, transform: MovementTransform) -> String {
     let (device, keys) = match binding {
         Some(DeviceBinding::KeyboardWASD) => ("WASD", ["W", "A", "S", "D"]),
-        Some(DeviceBinding::KeyboardArrows) => ("Arrows", ["↑", "←", "↓", "→"]),
-        Some(DeviceBinding::Gamepad(_)) => ("Stick/D-pad", ["↑", "←", "↓", "→"]),
+        Some(DeviceBinding::KeyboardArrows) => ("Arrows", ["^", "<", "v", ">"]),
+        Some(DeviceBinding::Gamepad(_)) => ("Stick/D-pad", ["^", "<", "v", ">"]),
         None => return "Move: unavailable".to_owned(),
     };
     let directions = [Vec2::Y, Vec2::NEG_X, Vec2::NEG_Y, Vec2::X];
-    let outputs = directions.map(|direction| direction_arrow(transform.apply(direction)));
-    let [up, left, down, right] = keys;
-    let [mapped_up, mapped_left, mapped_down, mapped_right] = outputs;
-    format!(
-        "Move {device}: {up}->{mapped_up} {left}->{mapped_left} {down}->{mapped_down} {right}->{mapped_right}"
-    )
+    let mut keys_by_output = [""; 4];
+    for (key, direction) in keys.into_iter().zip(directions) {
+        keys_by_output[output_index(transform.apply(direction))] = key;
+    }
+    let [up, left, down, right] = keys_by_output;
+    format!("Move {device}: Up: {up} Left: {left} Down: {down} Right: {right}")
 }
 
-fn direction_arrow(direction: Vec2) -> &'static str {
+fn output_index(direction: Vec2) -> usize {
     if direction.y > 0.0 {
-        "↑"
-    } else if direction.y < 0.0 {
-        "↓"
+        0
     } else if direction.x < 0.0 {
-        "←"
+        1
+    } else if direction.y < 0.0 {
+        2
     } else {
-        "→"
+        3
     }
 }
 
@@ -279,14 +279,14 @@ mod tests {
                 Some(DeviceBinding::KeyboardWASD),
                 MovementTransform::Identity,
             ),
-            "Move WASD: W->↑ A->← S->↓ D->→"
+            "Move WASD: Up: W Left: A Down: S Right: D"
         );
         assert_eq!(
             movement_line(
                 Some(DeviceBinding::KeyboardWASD),
                 MovementTransform::Rotate90,
             ),
-            "Move WASD: W->← A->↓ S->→ D->↑"
+            "Move WASD: Up: D Left: W Down: A Right: S"
         );
     }
 
@@ -297,14 +297,14 @@ mod tests {
                 Some(DeviceBinding::KeyboardArrows),
                 MovementTransform::InvertY,
             ),
-            "Move Arrows: ↑->↓ ←->← ↓->↑ →->→"
+            "Move Arrows: Up: v Left: < Down: ^ Right: >"
         );
         assert_eq!(
             movement_line(
                 Some(DeviceBinding::Gamepad(Entity::PLACEHOLDER)),
                 MovementTransform::Identity,
             ),
-            "Move Stick/D-pad: ↑->↑ ←->← ↓->↓ →->→"
+            "Move Stick/D-pad: Up: ^ Left: < Down: v Right: >"
         );
     }
 
@@ -401,7 +401,7 @@ mod tests {
 
         assert_eq!(
             app.world().get::<Text>(movement).unwrap().0,
-            "Move WASD: W->↑ A->← S->↓ D->→"
+            "Move WASD: Up: W Left: A Down: S Right: D"
         );
         assert_eq!(
             app.world().get::<Text>(actions).unwrap().0,
@@ -417,7 +417,7 @@ mod tests {
 
         assert_eq!(
             app.world().get::<Text>(movement).unwrap().0,
-            "Move WASD: W->↓ A->→ S->↑ D->←"
+            "Move WASD: Up: S Left: D Down: W Right: A"
         );
         assert_eq!(
             app.world().get::<Text>(actions).unwrap().0,
