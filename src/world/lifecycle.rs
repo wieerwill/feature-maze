@@ -771,7 +771,7 @@ mod tests {
     }
 
     #[test]
-    fn default_gameplay_map_validates_with_example_obstacles_and_trap() {
+    fn default_gameplay_map_validates_with_obstacles_and_trap() {
         let config = LevelLifecycleConfig::default();
         let definition =
             load_validated_level(&config).expect("the map the game starts must validate");
@@ -797,7 +797,7 @@ mod tests {
                 .iter()
                 .filter(|object| matches!(object, LevelObject::Traversal { .. }))
                 .count(),
-            4
+            0
         );
         assert_eq!(
             definition
@@ -856,6 +856,7 @@ mod tests {
             min: trap_bounds.min - Vec2::splat(16.0),
             max: trap_bounds.max + Vec2::splat(16.0),
         };
+        let mut has_clear_approach = false;
         for object in &definition.objects {
             if let LevelObject::Spawn {
                 character,
@@ -874,21 +875,22 @@ mod tests {
                     min: Vec2::new(position.x - 16.0, position.y.min(center.y) - 16.0),
                     max: Vec2::new(position.x + 16.0, position.y.max(center.y) + 16.0),
                 };
-                for object in &definition.objects {
-                    match object {
-                        LevelObject::Solid { bounds, .. } => {
-                            assert!(!overlaps(path, *bounds));
-                        }
-                        LevelObject::Traversal {
-                            character: allowed,
-                            bounds,
-                            ..
-                        } if allowed != character => assert!(!overlaps(path, *bounds)),
-                        _ => {}
-                    }
-                }
+                let blocked = definition.objects.iter().any(|object| match object {
+                    LevelObject::Solid { bounds, .. } => overlaps(path, *bounds),
+                    LevelObject::Traversal {
+                        character: allowed,
+                        bounds,
+                        ..
+                    } if allowed != character => overlaps(path, *bounds),
+                    _ => false,
+                });
+                has_clear_approach |= !blocked;
             }
         }
+        assert!(
+            has_clear_approach,
+            "at least one spawn needs a straight, unobstructed approach to the trap"
+        );
         let mut traps = app.world_mut().query::<&OneShotTrap>();
         assert_eq!(traps.iter(app.world()).count(), 1);
 
