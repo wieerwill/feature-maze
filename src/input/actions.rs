@@ -2,7 +2,7 @@ use std::mem;
 
 use bevy::prelude::*;
 
-use super::{DeviceBinding, InputMappings, LobbyAssignments};
+use super::{DeviceBinding, LobbyAssignments};
 use crate::{
     model::PlayerId,
     state::{GameState, GameplaySet},
@@ -11,7 +11,6 @@ use crate::{
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SemanticAction {
     Cast,
-    Interact,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -70,12 +69,10 @@ pub(super) fn input_plugin(app: &mut App) {
 
 fn sample_semantic_actions(
     assignments: Res<LobbyAssignments>,
-    mappings: Res<InputMappings>,
     gamepads: Query<&Gamepad>,
     keyboard: Res<ButtonInput<KeyCode>>,
     mut pending: ResMut<SemanticActionBuffer>,
 ) {
-    let mut raw = SemanticActionBuffer::default();
     for player in PlayerId::ALL {
         let Some(binding) = assignments.binding(player) else {
             continue;
@@ -83,22 +80,16 @@ fn sample_semantic_actions(
         match binding {
             DeviceBinding::Gamepad(entity) => {
                 if let Ok(gamepad) = gamepads.get(entity) {
-                    gamepad_action_edges(player, gamepad, &mut raw);
+                    gamepad_action_edges(player, gamepad, &mut pending);
                 }
             }
             DeviceBinding::KeyboardWASD => {
-                keyboard_action_edges(player, &keyboard, KeyCode::KeyF, KeyCode::KeyG, &mut raw)
+                keyboard_action_edges(player, &keyboard, KeyCode::KeyF, &mut pending)
             }
             DeviceBinding::KeyboardArrows => {
-                keyboard_action_edges(player, &keyboard, KeyCode::KeyK, KeyCode::KeyL, &mut raw)
+                keyboard_action_edges(player, &keyboard, KeyCode::KeyK, &mut pending)
             }
         }
-    }
-    for edge in raw.take_pending() {
-        pending.push(ActionEdge {
-            player: edge.player,
-            action: mappings.map_action(edge.player, edge.action),
-        });
     }
 }
 
@@ -109,31 +100,18 @@ fn gamepad_action_edges(player: PlayerId, gamepad: &Gamepad, pending: &mut Seman
             action: SemanticAction::Cast,
         });
     }
-    if gamepad.just_pressed(GamepadButton::East) {
-        pending.push(ActionEdge {
-            player,
-            action: SemanticAction::Interact,
-        });
-    }
 }
 
 fn keyboard_action_edges(
     player: PlayerId,
     keyboard: &ButtonInput<KeyCode>,
     cast: KeyCode,
-    interact: KeyCode,
     pending: &mut SemanticActionBuffer,
 ) {
     if keyboard.just_pressed(cast) {
         pending.push(ActionEdge {
             player,
             action: SemanticAction::Cast,
-        });
-    }
-    if keyboard.just_pressed(interact) {
-        pending.push(ActionEdge {
-            player,
-            action: SemanticAction::Interact,
         });
     }
 }
@@ -154,13 +132,7 @@ mod tests {
         let mut keys = ButtonInput::default();
         let mut buffer = SemanticActionBuffer::default();
         keys.press(KeyCode::KeyF);
-        keyboard_action_edges(
-            PlayerId::One,
-            &keys,
-            KeyCode::KeyF,
-            KeyCode::KeyG,
-            &mut buffer,
-        );
+        keyboard_action_edges(PlayerId::One, &keys, KeyCode::KeyF, &mut buffer);
         assert_eq!(
             buffer.take_pending(),
             vec![ActionEdge {
@@ -170,70 +142,24 @@ mod tests {
         );
 
         keys.clear_just_pressed(KeyCode::KeyF);
-        keyboard_action_edges(
-            PlayerId::One,
-            &keys,
-            KeyCode::KeyF,
-            KeyCode::KeyG,
-            &mut buffer,
-        );
+        keyboard_action_edges(PlayerId::One, &keys, KeyCode::KeyF, &mut buffer);
         assert!(buffer.take_pending().is_empty());
 
         keys.release(KeyCode::KeyF);
         keys.press(KeyCode::KeyF);
-        keyboard_action_edges(
-            PlayerId::One,
-            &keys,
-            KeyCode::KeyF,
-            KeyCode::KeyG,
-            &mut buffer,
-        );
+        keyboard_action_edges(PlayerId::One, &keys, KeyCode::KeyF, &mut buffer);
         assert_eq!(buffer.take_pending().len(), 1);
     }
 
     #[test]
-    fn cast_and_interact_are_independent_and_edges_survive_until_consumed_once() {
+    fn former_interact_keys_produce_no_action() {
         let mut keys = ButtonInput::default();
         let mut buffer = SemanticActionBuffer::default();
-        keys.press(KeyCode::KeyK);
+        keys.press(KeyCode::KeyG);
         keys.press(KeyCode::KeyL);
-        keyboard_action_edges(
-            PlayerId::Two,
-            &keys,
-            KeyCode::KeyK,
-            KeyCode::KeyL,
-            &mut buffer,
-        );
-
-        let first_tick = buffer.take_pending();
-        assert_eq!(first_tick.len(), 2);
-        assert!(first_tick.contains(&ActionEdge {
-            player: PlayerId::Two,
-            action: SemanticAction::Cast,
-        }));
-        assert!(first_tick.contains(&ActionEdge {
-            player: PlayerId::Two,
-            action: SemanticAction::Interact,
-        }));
+        keyboard_action_edges(PlayerId::One, &keys, KeyCode::KeyF, &mut buffer);
+        keyboard_action_edges(PlayerId::Two, &keys, KeyCode::KeyK, &mut buffer);
         assert!(buffer.take_pending().is_empty());
-    }
-
-    #[test]
-    fn consuming_cast_edges_preserves_interaction_edges() {
-        let mut buffer = SemanticActionBuffer::default();
-        let cast = ActionEdge {
-            player: PlayerId::One,
-            action: SemanticAction::Cast,
-        };
-        let interact = ActionEdge {
-            player: PlayerId::One,
-            action: SemanticAction::Interact,
-        };
-        buffer.push(cast);
-        buffer.push(interact);
-
-        assert_eq!(buffer.take_action(SemanticAction::Cast), vec![cast]);
-        assert_eq!(buffer.take_pending(), vec![interact]);
     }
 
     #[test]
@@ -241,13 +167,7 @@ mod tests {
         let mut keys = ButtonInput::default();
         let mut buffer = SemanticActionBuffer::default();
         keys.press(KeyCode::KeyK);
-        keyboard_action_edges(
-            PlayerId::Two,
-            &keys,
-            KeyCode::KeyK,
-            KeyCode::KeyL,
-            &mut buffer,
-        );
+        keyboard_action_edges(PlayerId::Two, &keys, KeyCode::KeyK, &mut buffer);
         assert_eq!(
             buffer.take_pending(),
             vec![ActionEdge {

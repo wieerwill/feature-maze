@@ -31,9 +31,9 @@ This document records what the game must do, why, and how to verify it. It compl
 | I-02 | P0/C | Join by button press; first controller Witch, second Druid. Support Xbox and other controllers through generic gamepad input. | Join in both physical connection orders; test actual hardware. |
 | I-03 | P0/C | Supported configurations only: two gamepads, one gamepad plus keyboard, or two players on one keyboard. No network multiplayer. | Complete a run in each mode. |
 | I-04 | P0/C | Movement via left analog stick or D-pad, whichever is available; keyboard WASD and arrow keys. Diagonal movement allowed. | Test cardinal and diagonal input on each device. |
-| I-05 | P0/C | Cast and interact are separate semantic actions; their physical button positions may change. Players only execute their own character's actions. | Swap buttons; verify no action is routed to partner. |
+| I-05 | P0/C | Cast is the only action button; there is no interact action, because checkpoints and door buttons trigger on entering range. Players only execute their own character's actions. | Verify no action is routed to partner and G/L/East do nothing. |
 | I-06 | P0/C | Disconnect pauses the entire game and displays a pause overlay. | Unplug during movement and casting. |
-| I-07 | P0/D | Explicit lobby mode selection; mixed mode gamepad Witch, keyboard Druid. Keyboard F/G and K/L for cast/interact; gamepad South/East (Xbox A/B). | Verify bindings and HUD in all modes. |
+| I-07 | P0/D | Explicit lobby mode selection; mixed mode gamepad Witch, keyboard Druid. Keyboard F and K for cast; gamepad South (Xbox A). | Verify bindings and HUD in all modes. |
 | I-08 | P0/D | Deadzone, normalized diagonals, no doubled stick/D-pad input; explicit rejoin to same slot and neutral input before resuming. Never silently reassign devices. | Hold inputs, reconnect, compare diagonal/cardinal speeds. |
 | I-09 | P0/C | Movement and actions held during a feature change must be released before reinterpretation; analog controls must return to neutral. | Hold stick/key/button through swap; no movement or cast under new mapping until fresh input. |
 | I-10 | P0/D | Conservatively gate all gameplay controls on both devices at exchange; clear stale intents and require fresh action edges. | Hold unaffected and affected controls during combined exchange. |
@@ -78,10 +78,10 @@ Camera reference: for viewport height H, player center y, half-height r and marg
 | F-04 | P0/C | Movement mappings are absolute relative to standard controls, not accumulated. Standard controls can be restored. | Apply same rotation twice; result remains same rotation; reset identity. |
 | F-05 | P0/C | Effects persist until replaced in same category or level end. Next level starts with explicit preset for controls and abilities. | Apply movement-only change; ability state persists; transition resets to preset. |
 | F-06 | P0/C | Visible traps activate once when either player enters. Simultaneous entry must not activate twice. | Cross with either/both; leave and re-enter. |
-| F-07 | P0/C | Checkpoints activate once using remappable interact action, not mere contact; activation is irreversible during forward play. | Walk over, interact twice, attempt reactivation. |
+| F-07 | P0/C | Checkpoints activate once when a player enters their interaction range; activation is irreversible during forward play. | Walk into range, stay, leave and re-enter, attempt reactivation. |
 | F-08 | P0/C | Feature activation visibly emits expanding light ring from trigger to screen edges; both players see it. | Trigger at different world positions and camera offsets. |
 | F-09 | P0/C | Slow-motion movement during exchange, not a full stop. | Move during exchange and verify normal speed returns. |
-| F-10 | P0/D | Initial transformations: identity, invert X/Y, rotations 90/180/270; cast/interact exchange; current ability-slot exchange. | Unit-test cardinal/diagonal vectors and button permutations. |
+| F-10 | P0/D | Initial transformations: identity, invert X/Y, rotations 90/180/270; current ability-slot exchange. | Unit-test cardinal/diagonal vectors and slot swaps. |
 | F-11 | P0/D | Atomic both-player transaction; stable trigger-ID order for simultaneous distinct features; deduplicate same trigger. | Trigger two different effects in same update and replay. |
 | F-12 | P0/D | Initial slow-motion duration 0.6 real seconds, scale 0.35; pause takes precedence. | Test pause and overlapping effects; no permanent slow motion. |
 | F-13 | P0/C | At least one feature must be necessary to progress, not simply cosmetic or avoidable. | Attempt completion without mandatory exchange; must fail, then succeed with exchange. |
@@ -100,7 +100,7 @@ Camera reference: for viewport height H, player center y, half-height r and marg
 | L-08 | P0/D | Validate schema, stable IDs, bounds, spawn count, feature references, trigger area and goal capacity; errors identify map and object. | Load malformed fixtures and inspect diagnostics. |
 | L-09 | P0/D | One coordinate conversion boundary from Tiled Y-down to Bevy Y-up; no double conversion. | Compare known fixture object positions and map edges. |
 | L-10 | P0/D | Agent may create tiny disposable integration fixtures and schema documentation. With explicit user authorization, the agent may make minimal gameplay-object edits to existing production maps; it must not generate or replace a production map. | Inspect diffs. |
-| L-11 | P0/C | Authors place red or blue 32x32 `Door` rectangles and linked 32x32 `Button` rectangles on the `Gameplay` layer. Doors start closed, block players and projectiles, and become invisible and passable while open. Either player can interact within range to toggle a button's door; all buttons linked to that door show its current state. `Button.door_id` references a stable `Door` object ID in the same map. | Validate the door and button properties and references; test both players, open and close, both colors, multiple buttons, closed collision, and open passage in the disposable fixture. |
+| L-11 | P0/C | Authors place red or blue 32x32 `Door` rectangles and linked 32x32 `Button` rectangles on the `Gameplay` layer. Doors start closed, block players and projectiles, and become invisible and passable while open. Either player entering range of a button toggles its door once per entry; all buttons linked to that door show its current state. `Button.door_id` references a stable `Door` object ID in the same map. | Validate the door and button properties and references; test both players, open and close, both colors, multiple buttons, closed collision, and open passage in the disposable fixture. |
 
 ### Tiled authoring schema v1 (verified with the pinned plugin)
 

@@ -633,7 +633,7 @@ mod tests {
     }
 
     #[test]
-    fn cast_edges_use_facing_preserve_interactions_and_do_not_auto_fire() {
+    fn cast_edges_use_facing_and_do_not_auto_fire() {
         let tuning = GameTuning::default();
         let mut app = App::new();
         app.add_plugins(StatesPlugin)
@@ -676,14 +676,6 @@ mod tests {
                 player: PlayerId::One,
                 action: SemanticAction::Cast,
             });
-            actions.push_for_test(ActionEdge {
-                player: PlayerId::One,
-                action: SemanticAction::Interact,
-            });
-            actions.push_for_test(ActionEdge {
-                player: PlayerId::Two,
-                action: SemanticAction::Interact,
-            });
         }
         app.update();
 
@@ -706,21 +698,6 @@ mod tests {
                 .unwrap()
                 .mana_percent,
             100.0
-        );
-        assert_eq!(
-            app.world_mut()
-                .resource_mut::<SemanticActionBuffer>()
-                .take_pending(),
-            vec![
-                ActionEdge {
-                    player: PlayerId::One,
-                    action: SemanticAction::Interact,
-                },
-                ActionEdge {
-                    player: PlayerId::Two,
-                    action: SemanticAction::Interact,
-                },
-            ]
         );
 
         app.world_mut()

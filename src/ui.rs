@@ -2,7 +2,7 @@ use bevy::prelude::*;
 
 use crate::{
     abilities::AbilityResources,
-    input::{DeviceBinding, InputMappings, LobbyAssignments, MovementTransform, SemanticAction},
+    input::{DeviceBinding, InputMappings, LobbyAssignments, MovementTransform},
     level_timer::LevelTimer,
     model::{AbilityKind, AbilitySlot, AbilitySlots, CharacterKind, PlayerId, PlayerIdentity},
     state::{GameState, GameplaySet},
@@ -223,10 +223,7 @@ fn update_player_huds(
                 movement_line(binding, mappings.movement(line.player)),
                 Color::srgb(0.96, 0.96, 0.9),
             ),
-            HudLineKind::Actions => (
-                action_line(line.player, binding, &mappings),
-                Color::srgb(0.96, 0.96, 0.9),
-            ),
+            HudLineKind::Actions => (action_line(binding), Color::srgb(0.96, 0.96, 0.9)),
         };
         *text = Text::new(value);
         *text_color = TextColor(color);
@@ -289,29 +286,14 @@ fn output_index(direction: Vec2) -> usize {
     }
 }
 
-fn action_line(
-    player: PlayerId,
-    binding: Option<DeviceBinding>,
-    mappings: &InputMappings,
-) -> String {
-    let (raw_cast, raw_interact) = match binding {
-        Some(DeviceBinding::KeyboardWASD) => ("F", "G"),
-        Some(DeviceBinding::KeyboardArrows) => ("K", "L"),
-        Some(DeviceBinding::Gamepad(_)) => ("South", "East"),
+fn action_line(binding: Option<DeviceBinding>) -> String {
+    let cast = match binding {
+        Some(DeviceBinding::KeyboardWASD) => "F",
+        Some(DeviceBinding::KeyboardArrows) => "K",
+        Some(DeviceBinding::Gamepad(_)) => "South",
         None => return "Actions: unavailable".to_owned(),
     };
-    let cast = if mappings.map_action(player, SemanticAction::Cast) == SemanticAction::Cast {
-        raw_cast
-    } else {
-        raw_interact
-    };
-    let interact =
-        if mappings.map_action(player, SemanticAction::Interact) == SemanticAction::Interact {
-            raw_interact
-        } else {
-            raw_cast
-        };
-    format!("Cast: {cast} | Interact: {interact}")
+    format!("Cast: {cast}")
 }
 
 #[cfg(test)]
@@ -324,10 +306,7 @@ mod tests {
     };
     use crate::{
         abilities::AbilityResources,
-        input::{
-            ActionBindingMapping, DeviceBinding, InputMappings, LobbyAssignments, LobbyMode,
-            MovementTransform,
-        },
+        input::{DeviceBinding, InputMappings, LobbyAssignments, LobbyMode, MovementTransform},
         model::{AbilityKind, AbilitySlots, GameTuning, PlayerId, PlayerIdentity},
     };
 
@@ -368,34 +347,14 @@ mod tests {
     }
 
     #[test]
-    fn action_text_reflects_remapping_for_each_input_mode() {
-        let mut mappings = InputMappings::default();
+    fn action_text_shows_only_cast_for_each_input_mode() {
+        assert_eq!(action_line(Some(DeviceBinding::KeyboardWASD)), "Cast: F");
+        assert_eq!(action_line(Some(DeviceBinding::KeyboardArrows)), "Cast: K");
         assert_eq!(
-            action_line(PlayerId::One, Some(DeviceBinding::KeyboardWASD), &mappings,),
-            "Cast: F | Interact: G"
+            action_line(Some(DeviceBinding::Gamepad(Entity::PLACEHOLDER))),
+            "Cast: South"
         );
-        mappings.set_actions(PlayerId::One, ActionBindingMapping::SwapCastAndInteract);
-        assert_eq!(
-            action_line(PlayerId::One, Some(DeviceBinding::KeyboardWASD), &mappings,),
-            "Cast: G | Interact: F"
-        );
-        assert_eq!(
-            action_line(
-                PlayerId::Two,
-                Some(DeviceBinding::Gamepad(Entity::PLACEHOLDER)),
-                &mappings,
-            ),
-            "Cast: South | Interact: East"
-        );
-        mappings.set_actions(PlayerId::Two, ActionBindingMapping::SwapCastAndInteract);
-        assert_eq!(
-            action_line(
-                PlayerId::Two,
-                Some(DeviceBinding::Gamepad(Entity::PLACEHOLDER)),
-                &mappings,
-            ),
-            "Cast: East | Interact: South"
-        );
+        assert_eq!(action_line(None), "Actions: unavailable");
     }
 
     #[test]
@@ -470,25 +429,17 @@ mod tests {
             app.world().get::<Text>(movement).unwrap().0,
             "Move WASD: Up: W Left: A Down: S Right: D"
         );
-        assert_eq!(
-            app.world().get::<Text>(actions).unwrap().0,
-            "Cast: F | Interact: G"
-        );
+        assert_eq!(app.world().get::<Text>(actions).unwrap().0, "Cast: F");
 
-        {
-            let mut mappings = app.world_mut().resource_mut::<InputMappings>();
-            mappings.set_movement(PlayerId::One, MovementTransform::Rotate180);
-            mappings.set_actions(PlayerId::One, ActionBindingMapping::SwapCastAndInteract);
-        }
+        app.world_mut()
+            .resource_mut::<InputMappings>()
+            .set_movement(PlayerId::One, MovementTransform::Rotate180);
         app.update();
 
         assert_eq!(
             app.world().get::<Text>(movement).unwrap().0,
             "Move WASD: Up: S Left: D Down: W Right: A"
         );
-        assert_eq!(
-            app.world().get::<Text>(actions).unwrap().0,
-            "Cast: G | Interact: F"
-        );
+        assert_eq!(app.world().get::<Text>(actions).unwrap().0, "Cast: F");
     }
 }
