@@ -31,6 +31,8 @@ The collection listing does not expose a per-file license artifact or specify a 
 
 The textures are valid and visually depict the intended woodland, soil, wetland, leaf-litter, water, and transition surfaces. They are painterly and high-detail at 1024x1024, while the existing world art is a 32-pixel nearest-neighbor Kenney atlas. This style and scale mismatch makes them unsuitable as visual drop-ins without a later scale/filter/blend review. The assets are not used in production maps by this validation task.
 
+The visual registry is a Bevy `Resource` in `src/world/terrain.rs`, separate from `model::TerrainKind`, which controls character traversal. Stable identifiers, asset paths, repeat scale, brightness, transition width, and compatible secondary terrains live in `TerrainTextureRegistry`. It defaults to `grass` as the fallback. Add a visual terrain in this registry without changing collision or movement systems.
+
 ## Automated check
 
 Run the inventory and PNG metadata check in the existing Nix assets shell:
@@ -40,3 +42,7 @@ nix develop .#assets -c bash ai/scripts/validate-terrain-assets.sh
 ```
 
 The check verifies the exact ten filenames and fully decodes each PNG while checking dimensions, bit depth, color space, channel layout, and opacity. The 2x2 seam and art-direction review is visual and is not claimed by the automated check.
+
+Registry validation and tests run with the normal Rust workflow in `nix develop`; missing files and unknown identifiers report the requested terrain, path or valid IDs, and the fallback used.
+
+Run the focused automated checks with `nix develop -c cargo test world::terrain::tests`. For a startup smoke check, run `nix develop -c cargo run` and confirm the console has no `Terrain texture registry` warnings with the supplied assets present. This registry task does not change current map rendering.

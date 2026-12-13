@@ -5,6 +5,7 @@ use crate::state::GameState;
 
 pub mod level;
 pub mod lifecycle;
+pub mod terrain;
 
 const DEFAULT_LEVEL_ASSET_PATH: &str = "levels/level-001.tmx";
 const DEFAULT_LEVEL_DEFINITION_PATH: &str = "assets/levels/level-001.tmx";
@@ -15,6 +16,7 @@ impl Plugin for WorldPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(TiledPlugin::default())
             .add_plugins(lifecycle::LevelLifecyclePlugin)
+            .add_plugins(terrain::TerrainTextureRegistryPlugin)
             .add_systems(OnEnter(GameState::Loading), unload_lobby_preview)
             .add_systems(Startup, load_default_level_preview);
     }
