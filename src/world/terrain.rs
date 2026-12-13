@@ -121,7 +121,7 @@ impl Default for TerrainTextureRegistry {
                 TerrainId::Grass,
                 definition(
                     terrain_asset_path(TerrainId::Grass),
-                    0.15,
+                    0.4,
                     &[
                         TerrainId::MossyGrass,
                         TerrainId::DarkGrass,
@@ -134,7 +134,7 @@ impl Default for TerrainTextureRegistry {
                 TerrainId::MossyGrass,
                 definition(
                     terrain_asset_path(TerrainId::MossyGrass),
-                    0.18,
+                    0.4,
                     &[TerrainId::Grass, TerrainId::Bog, TerrainId::Lichen],
                 ),
             ),
@@ -142,7 +142,7 @@ impl Default for TerrainTextureRegistry {
                 TerrainId::DarkGrass,
                 definition(
                     terrain_asset_path(TerrainId::DarkGrass),
-                    0.18,
+                    0.4,
                     &[
                         TerrainId::Grass,
                         TerrainId::MossyGrass,
@@ -154,7 +154,7 @@ impl Default for TerrainTextureRegistry {
                 TerrainId::Mud,
                 definition(
                     terrain_asset_path(TerrainId::Mud),
-                    0.2,
+                    0.4,
                     &[TerrainId::Dirt, TerrainId::Bog, TerrainId::Water],
                 ),
             ),
@@ -162,7 +162,7 @@ impl Default for TerrainTextureRegistry {
                 TerrainId::Water,
                 definition(
                     terrain_asset_path(TerrainId::Water),
-                    0.12,
+                    0.4,
                     &[TerrainId::Mud, TerrainId::Bog],
                 ),
             ),
@@ -170,7 +170,7 @@ impl Default for TerrainTextureRegistry {
                 TerrainId::Dirt,
                 definition(
                     terrain_asset_path(TerrainId::Dirt),
-                    0.18,
+                    0.4,
                     &[TerrainId::Grass, TerrainId::Mud, TerrainId::LeafLitter],
                 ),
             ),
@@ -178,7 +178,7 @@ impl Default for TerrainTextureRegistry {
                 TerrainId::Bog,
                 definition(
                     terrain_asset_path(TerrainId::Bog),
-                    0.22,
+                    0.4,
                     &[
                         TerrainId::Mud,
                         TerrainId::Water,
@@ -191,7 +191,7 @@ impl Default for TerrainTextureRegistry {
                 TerrainId::LeafLitter,
                 definition(
                     terrain_asset_path(TerrainId::LeafLitter),
-                    0.2,
+                    0.4,
                     &[TerrainId::Grass, TerrainId::DarkGrass, TerrainId::Dirt],
                 ),
             ),
@@ -199,7 +199,7 @@ impl Default for TerrainTextureRegistry {
                 TerrainId::Lichen,
                 definition(
                     terrain_asset_path(TerrainId::Lichen),
-                    0.2,
+                    0.4,
                     &[TerrainId::MossyGrass, TerrainId::Bog, TerrainId::DarkGrass],
                 ),
             ),
@@ -207,7 +207,7 @@ impl Default for TerrainTextureRegistry {
                 TerrainId::MixedGround,
                 definition(
                     terrain_asset_path(TerrainId::MixedGround),
-                    0.3,
+                    0.4,
                     &[TerrainId::Grass, TerrainId::Dirt],
                 ),
             ),

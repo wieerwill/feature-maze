@@ -6,6 +6,7 @@ use crate::state::GameState;
 pub mod level;
 pub mod lifecycle;
 pub mod terrain;
+pub mod terrain_blending;
 pub mod terrain_rendering;
 
 const DEFAULT_LEVEL_ASSET_PATH: &str = "levels/level-001.tmx";

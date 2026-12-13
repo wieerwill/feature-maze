@@ -18,6 +18,7 @@ use super::{
     DEFAULT_LEVEL_ASSET_PATH, DEFAULT_LEVEL_DEFINITION_PATH,
     level::{BarrierState, CollisionGeometry, LevelDefinition, LevelObject},
     terrain::{TerrainTextureAssets, TerrainTextureRegistry},
+    terrain_blending::TerrainBlendField,
     terrain_rendering::{TERRAIN_RENDER_Z, build_ground_terrain_meshes},
 };
 
@@ -64,6 +65,7 @@ impl LevelLifecycleConfig {
 pub struct LevelLifecycle {
     pub status: LevelLoadStatus,
     pub error: Option<String>,
+    pub(crate) terrain_blend_field: Option<TerrainBlendField>,
     definition: Option<LevelDefinition>,
     handle: Option<Handle<TiledMapAsset>>,
 }
@@ -132,6 +134,7 @@ fn begin_level_load(
 ) {
     despawn_level_entities(&mut commands);
     lifecycle.error = None;
+    lifecycle.terrain_blend_field = None;
     *geometry = CollisionGeometry::default();
     let definition = match load_validated_level(&config) {
         Ok(definition) => definition,
@@ -183,6 +186,7 @@ fn finish_level_load(
                 .definition
                 .as_ref()
                 .expect("loading has a definition");
+            let blend_field = TerrainBlendField::from_level(definition, &params.registry);
             *params.geometry = definition.collision_geometry();
             spawn_level_objects(&mut commands, definition, &params.config, &params.tuning);
             for (terrain, mesh) in build_ground_terrain_meshes(
@@ -205,6 +209,7 @@ fn finish_level_load(
                     Transform::from_xyz(0.0, 0.0, TERRAIN_RENDER_Z),
                 ));
             }
+            params.lifecycle.terrain_blend_field = Some(blend_field);
             params.lifecycle.status = LevelLoadStatus::Ready;
             GameState::Loading.request_transition(GameState::Playing, &mut params.next_state);
         }
@@ -216,6 +221,7 @@ fn fail_load(lifecycle: &mut LevelLifecycle, next_state: &mut NextState<GameStat
     error!("Level load failed: {error}");
     lifecycle.status = LevelLoadStatus::Failed;
     lifecycle.error = Some(error);
+    lifecycle.terrain_blend_field = None;
     lifecycle.definition = None;
     lifecycle.handle = None;
     next_state.set(GameState::Lobby);
@@ -390,6 +396,7 @@ fn unload_level(
     lifecycle.status = LevelLoadStatus::Idle;
     *geometry = CollisionGeometry::default();
     lifecycle.error = None;
+    lifecycle.terrain_blend_field = None;
     lifecycle.definition = None;
     lifecycle.handle = None;
 }
