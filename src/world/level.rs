@@ -98,6 +98,13 @@ pub enum LevelObject {
         color: AbilityKind,
         bounds: WorldRect,
     },
+    /// A destroyable stone: a distinct authored class with barrier semantics,
+    /// so blocking, matching-projectile destruction, and reset restore are shared.
+    Destructible {
+        id: StableObjectId,
+        color: AbilityKind,
+        bounds: WorldRect,
+    },
     Trap {
         id: StableObjectId,
         feature_id: FeatureId,
@@ -155,7 +162,10 @@ impl LevelDefinition {
                 .objects
                 .iter()
                 .filter_map(|object| match object {
-                    LevelObject::Barrier { id, color, bounds } => Some(BarrierGeometry {
+                    // Stones share barrier collision geometry: they block players
+                    // and are removed by matching projectile hits.
+                    LevelObject::Barrier { id, color, bounds }
+                    | LevelObject::Destructible { id, color, bounds } => Some(BarrierGeometry {
                         id: *id,
                         color: *color,
                         bounds: *bounds,
@@ -255,6 +265,7 @@ impl LevelDefinition {
                 LevelObject::Solid { bounds, .. }
                 | LevelObject::Traversal { bounds, .. }
                 | LevelObject::Barrier { bounds, .. }
+                | LevelObject::Destructible { bounds, .. }
                 | LevelObject::Trap { bounds, .. }
                 | LevelObject::Checkpoint { bounds, .. }
                 | LevelObject::Goal { bounds, .. } => {
@@ -494,7 +505,7 @@ impl LevelDefinition {
                         ("Collision", "Solid") | ("Traversal", "WitchOnly" | "DruidOnly") => &[],
                         ("Gameplay", "Goal") => &["destination"],
                         ("Gameplay", "Spawn") => &["character"],
-                        ("Gameplay", "Barrier") => &["color"],
+                        ("Gameplay", "Barrier" | "Destructible") => &["color"],
                         ("Gameplay", "Trap" | "Checkpoint") => &["feature_id"],
                         ("Gameplay", "Respawn") => &["checkpoint_id", "character"],
                         (layer, class) => {
@@ -534,6 +545,11 @@ impl LevelDefinition {
                         position: point_position(map, tiled_position, &object.shape, &context)?,
                     }),
                     ("Gameplay", "Barrier") => objects.push(LevelObject::Barrier {
+                        id,
+                        color: ability_property(&object.properties, &context)?,
+                        bounds: rectangle_bounds(map, tiled_position, &object.shape, &context)?,
+                    }),
+                    ("Gameplay", "Destructible") => objects.push(LevelObject::Destructible {
                         id,
                         color: ability_property(&object.properties, &context)?,
                         bounds: rectangle_bounds(map, tiled_position, &object.shape, &context)?,
@@ -598,6 +614,7 @@ impl LevelObject {
             | Self::Solid { id, .. }
             | Self::Traversal { id, .. }
             | Self::Barrier { id, .. }
+            | Self::Destructible { id, .. }
             | Self::Trap { id, .. }
             | Self::Checkpoint { id, .. }
             | Self::Respawn { id, .. }
@@ -641,6 +658,7 @@ fn safe_player_position(
         && body.max.y <= map_max.y
         && !objects.iter().any(|object| {
             matches!(object, LevelObject::Solid { bounds, .. } | LevelObject::Barrier { bounds, .. }
+            | LevelObject::Destructible { bounds, .. }
             if body.min.x < bounds.max.x && body.max.x > bounds.min.x
                 && body.min.y < bounds.max.y && body.max.y > bounds.min.y)
         })
@@ -943,6 +961,14 @@ mod tests {
         )));
         assert!(level.objects.iter().any(|object| matches!(
             object,
+            LevelObject::Destructible {
+                id,
+                color: AbilityKind::BlueFireball,
+                ..
+            } if id.object() == 15
+        )));
+        assert!(level.objects.iter().any(|object| matches!(
+            object,
             LevelObject::Traversal {
                 character: CharacterKind::Druid,
                 ..
@@ -1011,8 +1037,9 @@ mod tests {
         assert_eq!(geometry.solids.len(), 1);
         assert_eq!(geometry.solids[0].min, Vec2::new(-512.0, 256.0));
         assert_eq!(geometry.solids[0].max, Vec2::new(-480.0, 288.0));
-        assert_eq!(geometry.barriers.len(), 1);
+        assert_eq!(geometry.barriers.len(), 2);
         assert_eq!(geometry.barriers[0].color, AbilityKind::RedFireball);
+        assert_eq!(geometry.barriers[1].color, AbilityKind::BlueFireball);
         assert_eq!(geometry.traversals.len(), 2);
         assert!(
             geometry
@@ -1090,7 +1117,7 @@ mod tests {
         assert!(goal_size.x >= 64.0 && goal_size.y >= 32.0);
         assert_eq!(goal_destination, Some("level-002.tmx"));
         assert_eq!(geometry.solids.len(), 20);
-        assert_eq!(geometry.barriers.len(), 2);
+        assert_eq!(geometry.barriers.len(), 3);
         assert_eq!(geometry.traversals.len(), 4);
         let barrier_colors: Vec<_> = level
             .objects
@@ -1190,7 +1217,21 @@ mod tests {
             &["intro_default"],
         )
         .expect("production level should satisfy the co-op schema");
-        let geometry = level.collision_geometry();
+        let mut geometry = level.collision_geometry();
+        // Check the gate puzzle after the Witch clears the approach to the checkpoint.
+        let stone = level
+            .objects
+            .iter()
+            .find_map(|object| match object {
+                LevelObject::Destructible {
+                    id,
+                    color: AbilityKind::RedFireball,
+                    ..
+                } => Some(*id),
+                _ => None,
+            })
+            .expect("red destructible on the checkpoint approach");
+        geometry.barriers.retain(|barrier| barrier.id != stone);
         let spawn = |character| {
             level
                 .objects

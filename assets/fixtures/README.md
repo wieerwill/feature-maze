@@ -2,7 +2,9 @@
 
 `level-schema.tmx` and `level-schema.tsx` are retained only for schema and
 parser tests. The tileset references `starter.png`, which remains as its test
-image. Malformed map fixtures are under `invalid/`.
+image. The schema fixture includes a blue destructible stone (object ID 15).
+The production map `../levels/level-001.tmx` contains a red stone (object ID 42).
+Malformed map fixtures are under `invalid/`.
 
 `terrain-junctions.tmx` is a disposable 32-tile-wide visual fixture for terrain
 blending tests. It includes a diagonal boundary, a four-terrain crossing, a
