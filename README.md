@@ -91,6 +91,61 @@ Shallow water uses `clear-shallow-water-001.png`, exposed wet banks use `bog-mud
 
 Regenerate the supplied ground-texture TSX metadata and combined Terrain Brush tileset with `nix develop .#assets -c just terrain-tiles`; run `nix develop .#assets -c just terrain-tiles-check` to verify repeatability, Tiled loading, and painting every registered terrain on an unsaved layer. The `Ground Terrain` Wang set offers every registered visual terrain with a source-derived swatch icon and stores its stable `terrain_id` on each tile. `level-001.tmx` references the set so it loads with the map. Open it with `nix develop .#assets -c tiled assets/levels/level-001.tmx`, choose `Ground Terrain` in Tiled's Terrain Sets view, then paint with the Terrain Brush. No existing production tiles are replaced.
 
+#### Paint terrain in Tiled
+
+1. Start with a disposable copy of a level or one of `assets/fixtures/terrain-junctions.tmx` and `assets/fixtures/terrain-shoreline.tmx`. For example, open the default map with `nix develop .#assets -c tiled assets/levels/level-001.tmx` or the junction fixture with `nix develop .#assets -c tiled assets/fixtures/terrain-junctions.tmx`.
+2. If the map does not already list the Terrain Brush tileset, add the existing `../tilesets/terrain/terrain-brush.tsx` from Tiled. Let Tiled assign a free first GID; do not renumber other tilesets by hand.
+3. Select the existing `Ground` tile layer, then select the `Ground Terrain` Wang set and a named terrain. Paint the ground cells you want to texture. `Ground Terrain` is the Wang set name, not a new map layer; the loader reads `terrain_id` properties from tiles on `Ground`.
+4. Save the map and preview it with `nix develop -c just terrain-preview`. This opens the disposable schema fixture with all terrain types. The regular `cargo run` uses `assets/levels/level-001.tmx`.
+
+For an existing map, keep a backup and add terrain stamps only where you want to replace the ground appearance. Leave `Decoration`, `Collision`, `Traversal`, `Gameplay`, object IDs, and spawn points intact. Terrain rendering is visual-only and does not change those gameplay layers. Maps with no `terrain_id` stamps continue using their existing Tiled ground and do not load terrain textures. The four production levels currently have no terrain stamps.
+
+#### Source textures and stable IDs
+
+The source mapping is `assets/tiles/terrain-registry.tsv`. These ten stable IDs are the complete Tiled palette supported by the current runtime:
+
+| `terrain_id` | Source PNG | Transition width (tiles) | Configured compatible secondary IDs |
+| --- | --- | ---: | --- |
+| `grass` | `tiles/clover-ground-001.png` | 0.40 | `mossy_grass`, `dark_grass`, `dirt`, `leaf_litter` |
+| `mossy_grass` | `tiles/mossy-meadow-grass-001.png` | 0.40 | `grass`, `bog`, `lichen` |
+| `dark_grass` | `tiles/shadowed-grass-001.png` | 0.40 | `grass`, `mossy_grass`, `leaf_litter` |
+| `mud` | `tiles/bog-mud-001.png` | 0.60 | `dirt`, `bog`, `water` |
+| `water` | `tiles/clear-shallow-water-001.png` | 0.45 | `mud`, `bog` |
+| `dirt` | `tiles/loamy-garden-earth-001.png` | 0.40 | `grass`, `mud`, `leaf_litter` |
+| `bog` | `tiles/mossy-bog-mat-001.png` | 0.55 | `mud`, `water`, `mossy_grass`, `lichen` |
+| `leaf_litter` | `tiles/brown-leaf-litter-001.png` | 0.40 | `grass`, `dark_grass`, `dirt` |
+| `lichen` | `tiles/damp-emerald-lichen-001.png` | 0.40 | `mossy_grass`, `bog`, `dark_grass` |
+| `mixed_ground` | `tiles/grass-to-dirt-001.png` | 0.40 | `grass`, `dirt` |
+
+To register another source image without editing Rust, place a seamless PNG under `assets/tiles/` and change the path in the `terrain-registry.tsv` row for the stable ID it should represent. Keep the tab-separated header and one row per ID. The current renderer requires all ten registered images to have matching dimensions and pixel format; use the existing 1024x1024 RGBA sRGB format, with image width and height divisible by 32. The source should tile cleanly in a 2x2 repeat. Changing the manifest requires rebuilding the game because the runtime embeds it at compile time.
+
+Then run `nix develop .#assets -c just terrain-tiles`. This regenerates each `terrain-<id>.tsx`, the previews, and `terrain-brush.tsx` with its swatches and Wang metadata. Do not edit generated TSX or brush PNG files by hand. Run `nix develop .#assets -c just terrain-tiles-check` to validate the PNGs, check repeatability, open the generated tilesets in Tiled, and paint all ten IDs on an unsaved layer. A new semantic ID is not a data-only extension today: the runtime enum, texture-array layer count, default registry, and Tiled palette are fixed in code, so adding an eleventh ID requires a code change.
+
+#### Terrain rendering defaults
+
+All source textures repeat with linear filtering in sRGB color space. Each terrain uses a repetition scale of 6.0 logical tiles and brightness multiplier of 1.0. The transition width is listed above; at a boundary the wider value from the two terrains controls the smoothstep blend. These values are runtime registry defaults, not Tiled properties; changing them requires a code change and rebuild.
+
+| `TerrainBlendNoiseConfig` setting | Default | Meaning |
+| --- | ---: | --- |
+| `coarse_frequency` | 0.08 | Coarse edge noise frequency in cycles per tile |
+| `fine_frequency` | 0.50 | Fine edge noise frequency in cycles per tile |
+| `coarse_strength` | 0.08 | Coarse edge displacement in tile-relative units |
+| `fine_strength` | 0.025 | Fine edge displacement in tile-relative units |
+| `seed` | `0x6d2b79f5` | Base deterministic noise seed; combined with the level ID |
+| `auto_variation_enabled` | `true` | Enables compatible woodland patches |
+| `patch_size_tiles` | 6.0 | Approximate size of automatic patches in tiles |
+| `patch_coverage` | 0.18 | Fraction of a profiled region eligible for its secondary texture |
+| `brightness_frequency` | 0.167 | Brightness noise frequency in cycles per tile |
+| `brightness_strength` | 0.06 | Maximum fractional brightness variation; zero disables it |
+
+Automatic woodland profiles use only these primary-to-secondary pairs: meadow `grass` to `mossy_grass`; forest edge `mossy_grass` to `lichen`; forest `dark_grass` to `leaf_litter`; dense forest `leaf_litter` to `dark_grass`; forest path `dirt` to `leaf_litter`; wetland `bog` to `lichen`. They add deterministic visual variation without changing the authored IDs or gameplay geometry.
+
+#### Validation, fallbacks, and asset licenses
+
+A map `terrain_id` must match one of the ten IDs above; an unknown ID fails level validation with a map and tile diagnostic. On native builds, a missing registered texture path reports a diagnostic and resolves to the grass fallback. If the renderer cannot create the texture array or use the blend material, the underlying per-terrain meshes keep the level playable, but boundaries may look hard. Keep every registered image in the WASM package; the browser asset server loads the paths from the manifest.
+
+The existing ground textures are from Free Game Assets' Painterly Fantasy Textures catalog, which labels that collection CC0; the source is recorded in `ASSET-CREDITS.txt`. Before adding an image from another source, verify its license permits redistribution with the game. Add its source, license, and required attribution to `ASSET-CREDITS.txt`, and retain any license file or notice supplied with it. Do not assume the existing CC0 notice applies to new artwork.
+
 Every production level also loads the regular `ancient-courtyard-001` atlas as a 32x32 tileset. Paint its hard-edged wall art on `Decoration`; it is separate from the blended Ground Terrain set. Add matching objects on `Collision` wherever a painted wall should block movement. Run `nix develop .#assets -c just courtyard-tiles-check` to verify the atlas and map references.
 
 ### Terrain previews and diagnostics
@@ -112,7 +167,7 @@ Level design: safe movement area → introduce colored barriers → character-ex
 
 ## Upstream starter and dependencies
 
-Use [demo_topdown](https://github.com/adrien-bon/bevy_ecs_tiled/tree/main/examples/demo_topdown) from `bevy_ecs_tiled` 0.16.0 with Bevy 0.20.1. The upstream example is mouse-driven grid navigation for one player, not a controller-ready co-op game. Reuse its Tiled loading and coordinate patterns and relevant interaction ideas, replacing navigation, input and camera. The project enables the `render` and `png` features and pins Tiled 1.12.2 in Nix. The plugin parses maps and converts coordinates; the game-owned level loader parses and validates primitive Tiled properties against this project's schema. No silent upgrades. Native desktop is MVP; WASM is a later build gate, with browser gamepad/fullscreen behavior and asset loading explicitly tested. References: [crate docs](https://docs.rs/bevy_ecs_tiled/latest/bevy_ecs_tiled/), [coordinate conventions](https://adrien-bon.github.io/bevy_ecs_tiled/design/coordinates.html), [Backlog.md](https://github.com/MrLesk/Backlog.md).
+Use [demo_topdown](https://github.com/adrien-bon/bevy_ecs_tiled/tree/main/examples/demo_topdown) from `bevy_ecs_tiled` 0.16.0 with Bevy 0.20.1. The upstream example is mouse-driven grid navigation for one player, not a controller-ready co-op game. Reuse its Tiled loading and coordinate patterns and relevant interaction ideas, replacing navigation, input and camera. The project enables the `render` and `png` features and pins Tiled 1.12.2 in Nix. The plugin parses maps and converts coordinates; the game-owned level loader parses and validates primitive Tiled properties against this project's schema. No silent upgrades. Native desktop remains supported and WASM browser distribution is mandatory for release. Test browser gamepad, fullscreen gesture, audio and asset loading on supported browsers before claiming those behaviors. References: [crate docs](https://docs.rs/bevy_ecs_tiled/latest/bevy_ecs_tiled/), [coordinate conventions](https://adrien-bon.github.io/bevy_ecs_tiled/design/coordinates.html), [Backlog.md](https://github.com/MrLesk/Backlog.md).
 
 ## Default gameplay map
 
