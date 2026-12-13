@@ -372,7 +372,6 @@ fn spawn_level_objects(
                 feature_id,
                 bounds,
             } => {
-                let center = (bounds.min + bounds.max) / 2.0;
                 commands.spawn((
                     LevelOwned,
                     Name::new(format!("Feature trap {}", id.object())),
@@ -383,11 +382,6 @@ fn spawn_level_objects(
                         bounds: *bounds,
                         consumed: false,
                     },
-                    Sprite::from_color(
-                        Color::srgba(0.9, 0.22, 0.78, 0.55),
-                        bounds.max - bounds.min,
-                    ),
-                    Transform::from_translation(center.extend(1.0)),
                 ));
             }
             LevelObject::Checkpoint {
@@ -1003,16 +997,15 @@ mod tests {
         assert_eq!(stones.single(app.world()).unwrap().id.object(), 15);
         let traps: Vec<_> = app
             .world_mut()
-            .query::<(&OneShotTrap, &Sprite)>()
+            .query::<(&OneShotTrap, Has<Sprite>)>()
             .iter(app.world())
-            .map(|(trap, sprite)| {
+            .map(|(trap, has_sprite)| {
                 (
                     trap.id,
                     trap.feature_id.as_str().to_owned(),
                     trap.bounds.max - trap.bounds.min,
                     trap.consumed,
-                    sprite.custom_size,
-                    sprite.color,
+                    has_sprite,
                 )
             })
             .collect();
@@ -1023,8 +1016,7 @@ mod tests {
                 "invert_controls".to_owned(),
                 Vec2::new(64.0, 32.0),
                 false,
-                Some(Vec2::new(64.0, 32.0)),
-                Color::srgba(0.9, 0.22, 0.78, 0.55),
+                false,
             )]
         );
         let mut checkpoint_ids: Vec<_> = app

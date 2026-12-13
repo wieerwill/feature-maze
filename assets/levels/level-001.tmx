@@ -44,7 +44,7 @@
 89,89,89,89,89,89,89,91,91,89,89,89,89,89,89,89,89,89,89,89,89,89,89,89,89,89,89,91,91,89,89,89,
 89,89,89,89,89,89,89,91,91,89,89,89,89,89,89,89,89,89,89,89,89,89,91,91,91,91,91,91,91,89,89,89,
 89,89,89,89,89,89,91,91,91,91,89,89,89,89,89,89,89,89,89,91,91,91,91,91,91,91,91,91,91,89,89,89,
-89,89,89,89,89,89,91,91,91,91,89,89,89,89,89,89,89,89,89,91,91,91,91,91,91,91,91,91,91,89,89,89,
+89,89,89,89,89,89,91,91,91,91,89,89,89,89,78,89,89,89,89,91,91,91,91,91,91,91,91,91,91,89,89,89,
 89,89,89,89,89,89,91,91,91,91,89,89,89,89,89,89,89,89,89,91,91,91,91,91,89,89,89,89,89,89,89,89,
 89,89,89,89,89,89,89,89,89,89,89,89,89,89,89,89,89,89,89,89,89,91,89,89,89,89,89,89,89,89,89,89,
 89,89,89,89,89,89,89,89,89,89,89,89,89,89,89,89,89,89,89,89,89,89,89,89,89,89,89,89,89,89,89,89
@@ -117,9 +117,6 @@
   <object id="31" type="Solid" x="64" y="0" width="896" height="64"/>
  </objectgroup>
  <objectgroup id="4" name="Traversal">
-  <object id="32" name="Witch-only shortcut" type="WitchOnly" x="192" y="288" width="64" height="64"/>
-  <object id="33" name="Druid-only shortcut" type="DruidOnly" x="736" y="960" width="64" height="64"/>
-  <object id="40" name="Witch-only blue gate route" type="WitchOnly" x="64" y="288" width="64" height="64"/>
   <object id="41" name="Druid-only red gate route" type="DruidOnly" x="608" y="64" width="64" height="64"/>
  </objectgroup>
  <objectgroup id="5" name="Gameplay">
@@ -140,14 +137,9 @@
     <property name="destination" value="level-002.tmx"/>
    </properties>
   </object>
-  <object id="34" name="Control inversion trap" type="Trap" x="448" y="1152" width="64" height="32">
+  <object id="34" name="Control inversion trap" type="Trap" x="448" y="1152" width="32" height="32">
    <properties>
     <property name="feature_id" value="invert_controls"/>
-   </properties>
-  </object>
-  <object id="35" name="Blue gate in Witch route" type="Barrier" x="64" y="288" width="64" height="64">
-   <properties>
-    <property name="color" value="blue"/>
    </properties>
   </object>
   <object id="36" name="Red gate in Druid route" type="Barrier" x="608" y="64" width="64" height="64">
@@ -155,22 +147,22 @@
     <property name="color" value="red"/>
    </properties>
   </object>
-  <object id="37" name="Ability exchange checkpoint" type="Checkpoint" x="448" y="992" width="64" height="64">
+  <object id="37" name="Ability exchange checkpoint" type="Checkpoint" x="448" y="832" width="64" height="64">
    <properties>
     <property name="feature_id" value="swap_abilities"/>
    </properties>
   </object>
-  <object id="38" name="Witch checkpoint respawn" type="Respawn" x="464" y="1008">
+  <object id="38" name="Witch checkpoint respawn" type="Respawn" x="240" y="1200">
    <properties>
-    <property name="checkpoint_id" type="int" value="37"/>
     <property name="character" value="witch"/>
+    <property name="checkpoint_id" type="int" value="37"/>
    </properties>
    <point/>
   </object>
-  <object id="39" name="Druid checkpoint respawn" type="Respawn" x="496" y="1040">
+  <object id="39" name="Druid checkpoint respawn" type="Respawn" x="688" y="1200">
    <properties>
-    <property name="checkpoint_id" type="int" value="37"/>
     <property name="character" value="druid"/>
+    <property name="checkpoint_id" type="int" value="37"/>
    </properties>
    <point/>
   </object>
