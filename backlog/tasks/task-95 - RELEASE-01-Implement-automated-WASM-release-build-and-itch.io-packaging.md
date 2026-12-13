@@ -1,9 +1,11 @@
 ---
-id: TASK-91
+id: TASK-95
 title: 'RELEASE-01: Implement automated WASM release build and itch.io packaging'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@codex'
 created_date: '2026-12-13T11:12:54Z'
+updated_date: '2026-12-13T14:24:34Z'
 labels:
   - release
   - wasm
@@ -114,4 +116,10 @@ Implement a reproducible single-command release pipeline that compiles the compl
 42. Document the complete release workflow, output locations, preview command, browser requirements and itch.io upload settings in README.md.
 43. Update requirements.md to establish WASM browser distribution and self-contained ZIP packaging as mandatory release requirements.
 44. Run all required formatting, compilation, linting and automated tests and record actual verification evidence in Backlog.md.
+
+45. Parse and validate gameplay definitions from the Bevy-loaded TiledMapAsset so production map loading works in browsers without host filesystem access.
+46. Keep path-based Tiled parsing for native tests and fixtures only; make terrain registry validation use AssetServer load state at runtime and retain native filesystem checks for diagnostics.
+47. Pin wasm-bindgen CLI to the Cargo lockfile-compatible version through the existing Nix flake; provide ZIP, Python preview server and release build tools in Nix.
+48. Add clean staging and archive validation, a root-level HTML entrypoint, and local preview recipe; include runtime assets and licenses while excluding fixtures and editor previews.
+49. Update README and requirements for mandatory WASM/itch.io delivery, then run available native and browser release checks and record limits via the Backlog CLI.
 <!-- SECTION:PLAN:END -->
