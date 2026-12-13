@@ -18,7 +18,7 @@ use super::{
     DEFAULT_LEVEL_ASSET_PATH, DEFAULT_LEVEL_DEFINITION_PATH,
     level::{BarrierState, CollisionGeometry, LevelDefinition, LevelObject},
     terrain::{TerrainTextureArray, TerrainTextureAssets, TerrainTextureRegistry},
-    terrain_blending::{TerrainBlendField, TerrainBlendMaterial},
+    terrain_blending::{TerrainBlendField, TerrainBlendMaterial, TerrainBlendNoiseConfig},
     terrain_rendering::{
         TERRAIN_BLEND_RENDER_Z, TERRAIN_RENDER_Z, build_ground_terrain_blend_mesh,
         build_ground_terrain_meshes,
@@ -114,6 +114,7 @@ struct LevelLoadParams<'w> {
     config: Res<'w, LevelLifecycleConfig>,
     tuning: Res<'w, GameTuning>,
     registry: Res<'w, TerrainTextureRegistry>,
+    blend_noise: Res<'w, TerrainBlendNoiseConfig>,
     terrain_textures: Res<'w, TerrainTextureAssets>,
     terrain_texture_array: Res<'w, TerrainTextureArray>,
     meshes: ResMut<'w, Assets<Mesh>>,
@@ -196,7 +197,8 @@ fn finish_level_load(
             {
                 return;
             }
-            let blend_field = TerrainBlendField::from_level(definition, &params.registry);
+            let blend_field =
+                TerrainBlendField::from_level(definition, &params.registry, *params.blend_noise);
             *params.geometry = definition.collision_geometry();
             spawn_level_objects(&mut commands, definition, &params.config, &params.tuning);
             for (terrain, mesh) in build_ground_terrain_meshes(

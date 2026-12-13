@@ -20,12 +20,35 @@ const MAP_EDGE_EPSILON: f32 = 0.0001;
 const TERRAIN_TEXTURE_ARRAY_LAYERS: u32 = TerrainId::ALL.len() as u32;
 const TERRAIN_BLEND_SHADER_PATH: &str = "shaders/terrain_blend.wesl";
 
+#[derive(Resource, Clone, Copy, Debug, PartialEq)]
+pub struct TerrainBlendNoiseConfig {
+    pub coarse_frequency: f32,
+    pub fine_frequency: f32,
+    pub coarse_strength: f32,
+    pub fine_strength: f32,
+    pub seed: u32,
+}
+
+impl Default for TerrainBlendNoiseConfig {
+    fn default() -> Self {
+        Self {
+            coarse_frequency: 0.08,
+            fine_frequency: 0.5,
+            coarse_strength: 0.08,
+            fine_strength: 0.025,
+            seed: 0x6d2b_79f5,
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct TerrainBlendField {
     size_tiles: UVec2,
     tile_size_pixels: UVec2,
     terrain_ids: Vec<Option<TerrainId>>,
     transition_widths: [f32; TERRAIN_COUNT],
+    noise_config: TerrainBlendNoiseConfig,
+    noise_seed: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -94,17 +117,24 @@ pub struct TerrainBlendPlugin;
 
 impl Plugin for TerrainBlendPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(Material2dPlugin::<TerrainBlendMaterial>::default());
+        app.init_resource::<TerrainBlendNoiseConfig>()
+            .add_plugins(Material2dPlugin::<TerrainBlendMaterial>::default());
     }
 }
 
 impl TerrainBlendField {
-    pub fn from_level(definition: &LevelDefinition, registry: &TerrainTextureRegistry) -> Self {
+    pub fn from_level(
+        definition: &LevelDefinition,
+        registry: &TerrainTextureRegistry,
+        noise_config: TerrainBlendNoiseConfig,
+    ) -> Self {
         Self::from_cells(
             definition.size_tiles,
             definition.tile_size_pixels,
             &definition.ground_terrain,
             registry,
+            noise_config,
+            noise_config.seed ^ definition.id.get().wrapping_mul(0x9e37_79b9),
         )
     }
 
@@ -113,6 +143,8 @@ impl TerrainBlendField {
         tile_size_pixels: UVec2,
         cells: &[GroundTerrain],
         registry: &TerrainTextureRegistry,
+        noise_config: TerrainBlendNoiseConfig,
+        noise_seed: u32,
     ) -> Self {
         let mut terrain_ids = vec![None; (size_tiles.x * size_tiles.y) as usize];
         for cell in cells {
@@ -134,6 +166,8 @@ impl TerrainBlendField {
             tile_size_pixels,
             terrain_ids,
             transition_widths,
+            noise_config,
+            noise_seed,
         }
     }
 
@@ -215,26 +249,49 @@ impl TerrainBlendField {
         let tile_y = y.floor() as u32;
         let fraction_x = x.fract();
         let fraction_y = y.fract();
-        let current_row = self.weights_for_row(tile_x, tile_y, fraction_x)?;
+        let sample_position = Vec2::new(
+            x * tile_size.x - world_size.x / 2.0,
+            world_size.y / 2.0 - y * tile_size.y,
+        );
+        let current_row = self.weights_for_row(tile_x, tile_y, fraction_x, sample_position)?;
 
         if let Some(top_row) = tile_y
             .checked_sub(1)
-            .and_then(|row| self.weights_for_row(tile_x, row, fraction_x))
+            .and_then(|row| self.weights_for_row(tile_x, row, fraction_x, sample_position))
         {
             let width = self.transition_width_between(&top_row, &current_row);
             if width > 0.0 && fraction_y <= width / 2.0 {
-                let amount = smoothstep((fraction_y + width / 2.0) / width);
-                return Some(TerrainBlendWeights::mix(top_row, current_row, amount));
+                let boundary = Vec2::new(
+                    sample_position.x,
+                    world_size.y / 2.0 - tile_y as f32 * tile_size.y,
+                );
+                return Some(self.blend_at_boundary(
+                    top_row,
+                    current_row,
+                    fraction_y,
+                    width,
+                    boundary,
+                ));
             }
         }
 
         if tile_y + 1 < self.size_tiles.y
-            && let Some(bottom_row) = self.weights_for_row(tile_x, tile_y + 1, fraction_x)
+            && let Some(bottom_row) =
+                self.weights_for_row(tile_x, tile_y + 1, fraction_x, sample_position)
         {
             let width = self.transition_width_between(&current_row, &bottom_row);
             if width > 0.0 && 1.0 - fraction_y <= width / 2.0 {
-                let amount = smoothstep((fraction_y - (1.0 - width / 2.0)) / width);
-                return Some(TerrainBlendWeights::mix(current_row, bottom_row, amount));
+                let boundary = Vec2::new(
+                    sample_position.x,
+                    world_size.y / 2.0 - (tile_y + 1) as f32 * tile_size.y,
+                );
+                return Some(self.blend_at_boundary(
+                    current_row,
+                    bottom_row,
+                    fraction_y - 1.0,
+                    width,
+                    boundary,
+                ));
             }
         }
 
@@ -246,6 +303,7 @@ impl TerrainBlendField {
         tile_x: u32,
         tile_y: u32,
         fraction_x: f32,
+        sample_position: Vec2,
     ) -> Option<TerrainBlendWeights> {
         let current = self.terrain_at(tile_x, tile_y)?;
 
@@ -255,8 +313,18 @@ impl TerrainBlendField {
         {
             let width = self.transition_width(left, current);
             if left != current && width > 0.0 && fraction_x <= width / 2.0 {
-                let amount = smoothstep((fraction_x + width / 2.0) / width);
-                return Some(TerrainBlendWeights::between(left, current, amount));
+                let boundary = Vec2::new(
+                    -(self.size_tiles.x as f32) * self.tile_size_pixels.x as f32 / 2.0
+                        + tile_x as f32 * self.tile_size_pixels.x as f32,
+                    sample_position.y,
+                );
+                return Some(self.blend_at_boundary(
+                    TerrainBlendWeights::single(left),
+                    TerrainBlendWeights::single(current),
+                    fraction_x,
+                    width,
+                    boundary,
+                ));
             }
         }
 
@@ -265,12 +333,49 @@ impl TerrainBlendField {
         {
             let width = self.transition_width(current, right);
             if current != right && width > 0.0 && 1.0 - fraction_x <= width / 2.0 {
-                let amount = smoothstep((fraction_x - (1.0 - width / 2.0)) / width);
-                return Some(TerrainBlendWeights::between(current, right, amount));
+                let boundary = Vec2::new(
+                    -(self.size_tiles.x as f32) * self.tile_size_pixels.x as f32 / 2.0
+                        + (tile_x + 1) as f32 * self.tile_size_pixels.x as f32,
+                    sample_position.y,
+                );
+                return Some(self.blend_at_boundary(
+                    TerrainBlendWeights::single(current),
+                    TerrainBlendWeights::single(right),
+                    fraction_x - 1.0,
+                    width,
+                    boundary,
+                ));
             }
         }
 
         Some(TerrainBlendWeights::single(current))
+    }
+
+    fn blend_at_boundary(
+        &self,
+        first: TerrainBlendWeights,
+        second: TerrainBlendWeights,
+        distance_tiles: f32,
+        width: f32,
+        boundary: Vec2,
+    ) -> TerrainBlendWeights {
+        let tile_size = self.tile_size_pixels.as_vec2();
+        let noise_position = boundary / tile_size;
+        let noise = noise_component(
+            noise_position,
+            self.noise_config.coarse_frequency,
+            self.noise_config.coarse_strength,
+            self.noise_seed,
+        ) + noise_component(
+            noise_position,
+            self.noise_config.fine_frequency,
+            self.noise_config.fine_strength,
+            self.noise_seed ^ 0xa511_e9b3,
+        );
+        let displacement = noise.clamp(-width * 0.2, width * 0.2)
+            * (1.0 - (distance_tiles.abs() / (width / 2.0))).clamp(0.0, 1.0);
+        let amount = smoothstep((distance_tiles + width / 2.0 - displacement) / width);
+        TerrainBlendWeights::mix(first, second, amount)
     }
 
     fn terrain_at(&self, x: u32, y: u32) -> Option<TerrainId> {
@@ -327,10 +432,6 @@ impl TerrainBlendWeights {
         Self { values }
     }
 
-    fn between(first: TerrainId, second: TerrainId, amount: f32) -> Self {
-        Self::mix(Self::single(first), Self::single(second), amount)
-    }
-
     fn mix(first: Self, second: Self, amount: f32) -> Self {
         let amount = amount.clamp(0.0, 1.0);
         let mut values = std::array::from_fn(|index| {
@@ -356,11 +457,58 @@ fn smoothstep(value: f32) -> f32 {
     value * value * (3.0 - 2.0 * value)
 }
 
+fn noise_component(position: Vec2, frequency: f32, strength: f32, seed: u32) -> f32 {
+    if !frequency.is_finite() || frequency <= 0.0 || !strength.is_finite() || strength <= 0.0 {
+        return 0.0;
+    }
+    value_noise(position * frequency, seed) * strength
+}
+
+fn value_noise(position: Vec2, seed: u32) -> f32 {
+    let cell = position.floor().as_ivec2();
+    let fraction = position.fract().map(smoothstep);
+    let top = mix(
+        lattice_noise(cell.x, cell.y, seed),
+        lattice_noise(cell.x + 1, cell.y, seed),
+        fraction.x,
+    );
+    let bottom = mix(
+        lattice_noise(cell.x, cell.y + 1, seed),
+        lattice_noise(cell.x + 1, cell.y + 1, seed),
+        fraction.x,
+    );
+    mix(top, bottom, fraction.y)
+}
+
+fn lattice_noise(x: i32, y: i32, seed: u32) -> f32 {
+    let mut hash =
+        seed ^ (x as u32).wrapping_mul(0x9e37_79b9) ^ (y as u32).wrapping_mul(0x85eb_ca6b);
+    hash ^= hash >> 16;
+    hash = hash.wrapping_mul(0x7feb_352d);
+    hash ^= hash >> 15;
+    hash = hash.wrapping_mul(0x846c_a68b);
+    hash ^= hash >> 16;
+    ((hash >> 8) as f32 / 0x00ff_ffff as f32) * 2.0 - 1.0
+}
+
+fn mix(first: f32, second: f32, amount: f32) -> f32 {
+    first * (1.0 - amount) + second * amount
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn make_field(width: u32, height: u32, ids: &[Option<TerrainId>]) -> TerrainBlendField {
+        make_field_with_noise(width, height, ids, TerrainBlendNoiseConfig::default())
+    }
+
+    fn make_field_with_noise(
+        width: u32,
+        height: u32,
+        ids: &[Option<TerrainId>],
+        noise_config: TerrainBlendNoiseConfig,
+    ) -> TerrainBlendField {
         let registry = TerrainTextureRegistry::default();
         let cells: Vec<_> = ids
             .iter()
@@ -377,7 +525,17 @@ mod tests {
             UVec2::splat(32),
             &cells,
             &registry,
+            noise_config,
+            noise_config.seed,
         )
+    }
+
+    fn no_noise_config() -> TerrainBlendNoiseConfig {
+        TerrainBlendNoiseConfig {
+            coarse_strength: 0.0,
+            fine_strength: 0.0,
+            ..default()
+        }
     }
 
     fn assert_normalized(weights: TerrainBlendWeights) {
@@ -402,7 +560,7 @@ mod tests {
 
     #[test]
     fn adjacent_regions_blend_smoothly_with_the_configured_tile_width() {
-        let field = make_field(
+        let field = make_field_with_noise(
             4,
             1,
             &[
@@ -411,6 +569,7 @@ mod tests {
                 Some(TerrainId::MossyGrass),
                 Some(TerrainId::MossyGrass),
             ],
+            no_noise_config(),
         );
         let left_edge = field.sample_world(Vec2::new(-6.5, 0.0)).unwrap();
         let boundary = field.sample_world(Vec2::ZERO).unwrap();
@@ -424,8 +583,82 @@ mod tests {
     }
 
     #[test]
+    fn transition_boundaries_are_irregular_and_repeatable_in_world_space() {
+        let height = 32;
+        let ids: Vec<_> = (0..height)
+            .flat_map(|_| [Some(TerrainId::Grass), Some(TerrainId::Dirt)])
+            .collect();
+        let field = make_field(2, height, &ids);
+        let sample_at = |row: u32| {
+            let y = height as f32 * 16.0 - (row as f32 + 0.5) * 32.0;
+            field
+                .sample_world(Vec2::new(0.0, y))
+                .unwrap()
+                .weight(TerrainId::Grass)
+        };
+        let weights: Vec<_> = (0..height).map(sample_at).collect();
+        let minimum = weights.iter().copied().fold(f32::INFINITY, f32::min);
+        let maximum = weights.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+
+        assert!(maximum - minimum > 0.02);
+        let original = sample_at(12);
+        for row in [2, 20, 29] {
+            sample_at(row);
+        }
+        assert_eq!(sample_at(12), original);
+
+        let reloaded = make_field(2, height, &ids);
+        assert_eq!(
+            field.to_weight_image().unwrap().data,
+            reloaded.to_weight_image().unwrap().data
+        );
+    }
+
+    #[test]
+    fn a_one_tile_path_keeps_a_full_weight_center() {
+        let ids: Vec<_> = (0..5)
+            .flat_map(|_| {
+                [
+                    Some(TerrainId::Dirt),
+                    Some(TerrainId::Grass),
+                    Some(TerrainId::Dirt),
+                ]
+            })
+            .collect();
+        let field = make_field(3, 5, &ids);
+
+        for row in 0..5 {
+            let y = 5.0 * 16.0 - (row as f32 + 0.5) * 32.0;
+            let weights = field.sample_world(Vec2::new(0.0, y)).unwrap();
+            assert_eq!(weights.weight(TerrainId::Grass), 1.0);
+        }
+    }
+
+    #[test]
+    fn a_level_seed_is_stable_and_changes_between_level_ids() {
+        let definition = LevelDefinition::load("assets/fixtures/level-schema.tmx")
+            .expect("terrain test fixture should parse");
+        let registry = TerrainTextureRegistry::default();
+        let config = TerrainBlendNoiseConfig::default();
+        let field = TerrainBlendField::from_level(&definition, &registry, config);
+        let reloaded = TerrainBlendField::from_level(&definition, &registry, config);
+        let mut other_level = definition.clone();
+        other_level.id = crate::model::LevelId::new(definition.id.get() + 1);
+        let other = TerrainBlendField::from_level(&other_level, &registry, config);
+
+        assert_eq!(
+            field.to_weight_image().unwrap().data,
+            reloaded.to_weight_image().unwrap().data
+        );
+        assert_ne!(
+            field.to_weight_image().unwrap().data,
+            other.to_weight_image().unwrap().data
+        );
+    }
+
+    #[test]
     fn four_way_intersections_remain_finite_nonnegative_and_normalized() {
-        let field = make_field(
+        let field = make_field_with_noise(
             2,
             2,
             &[
@@ -434,6 +667,7 @@ mod tests {
                 Some(TerrainId::DarkGrass),
                 Some(TerrainId::Dirt),
             ],
+            no_noise_config(),
         );
         let weights = field.sample_world(Vec2::ZERO).unwrap();
 
@@ -454,7 +688,9 @@ mod tests {
             .expect("terrain test fixture should parse");
         let authored_ids = definition.ground_terrain.clone();
         let registry = TerrainTextureRegistry::default();
-        let field = TerrainBlendField::from_level(&definition, &registry);
+        let noise_config = no_noise_config();
+        let collision_geometry = definition.collision_geometry();
+        let field = TerrainBlendField::from_level(&definition, &registry, noise_config);
         let mut reversed_cells = definition.ground_terrain.clone();
         reversed_cells.reverse();
         let reversed_field = TerrainBlendField::from_cells(
@@ -462,6 +698,8 @@ mod tests {
             definition.tile_size_pixels,
             &reversed_cells,
             &registry,
+            noise_config,
+            noise_config.seed ^ definition.id.get().wrapping_mul(0x9e37_79b9),
         );
 
         let position = Vec2::new(-384.0, 272.0);
@@ -470,6 +708,7 @@ mod tests {
         let reordered = reversed_field.sample_world(position).unwrap();
 
         assert_eq!(definition.ground_terrain, authored_ids);
+        assert_eq!(definition.collision_geometry(), collision_geometry);
         assert_eq!(weights, repeated);
         assert_eq!(weights, reordered);
         assert_eq!(weights.weight(TerrainId::Mud), 0.5);
