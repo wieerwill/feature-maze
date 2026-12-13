@@ -465,8 +465,9 @@ fn noise_component(position: Vec2, frequency: f32, strength: f32, seed: u32) -> 
 }
 
 fn value_noise(position: Vec2, seed: u32) -> f32 {
-    let cell = position.floor().as_ivec2();
-    let fraction = position.fract().map(smoothstep);
+    let floor = position.floor();
+    let cell = floor.as_ivec2();
+    let fraction = (position - floor).map(smoothstep);
     let top = mix(
         lattice_noise(cell.x, cell.y, seed),
         lattice_noise(cell.x + 1, cell.y, seed),
@@ -535,6 +536,48 @@ mod tests {
             coarse_strength: 0.0,
             fine_strength: 0.0,
             ..default()
+        }
+    }
+
+    fn terrain_junction_fixture() -> (LevelDefinition, TerrainBlendField) {
+        let definition = LevelDefinition::load("assets/fixtures/terrain-junctions.tmx")
+            .expect("terrain junction fixture should parse");
+        let field = TerrainBlendField::from_level(
+            &definition,
+            &TerrainTextureRegistry::default(),
+            TerrainBlendNoiseConfig::default(),
+        );
+        (definition, field)
+    }
+
+    fn grid_boundary(definition: &LevelDefinition, x: u32, y: u32) -> Vec2 {
+        let world_size = definition.size_tiles.as_vec2() * definition.tile_size_pixels.as_vec2();
+        Vec2::new(
+            -world_size.x / 2.0 + x as f32 * definition.tile_size_pixels.x as f32,
+            world_size.y / 2.0 - y as f32 * definition.tile_size_pixels.y as f32,
+        )
+    }
+
+    fn assert_continuous_near(field: &TerrainBlendField, position: Vec2) {
+        let center = field.sample_world(position).unwrap();
+        for offset in [
+            Vec2::new(-0.25, 0.0),
+            Vec2::new(0.25, 0.0),
+            Vec2::new(0.0, -0.25),
+            Vec2::new(0.0, 0.25),
+            Vec2::splat(-0.25),
+            Vec2::splat(0.25),
+        ] {
+            let nearby = field.sample_world(position + offset).unwrap();
+            assert_normalized(nearby);
+            for (index, (center_weight, nearby_weight)) in
+                center.values.iter().zip(nearby.values).enumerate()
+            {
+                assert!(
+                    (center_weight - nearby_weight).abs() < 0.08,
+                    "blend changed too quickly near {position:?} at {offset:?}, terrain {index}: {center:?} vs {nearby:?}"
+                );
+            }
         }
     }
 
@@ -654,6 +697,97 @@ mod tests {
             field.to_weight_image().unwrap().data,
             other.to_weight_image().unwrap().data
         );
+    }
+
+    #[test]
+    fn tiled_junction_fixture_has_normalized_three_and_four_terrain_crossings() {
+        let (definition, field) = terrain_junction_fixture();
+        assert_eq!(definition.size_tiles, UVec2::new(32, 8));
+        assert_eq!(definition.ground_terrain.len(), 32 * 8);
+
+        let four_way = field
+            .sample_world(grid_boundary(&definition, 12, 2))
+            .unwrap();
+        for terrain in [
+            TerrainId::Grass,
+            TerrainId::Dirt,
+            TerrainId::Mud,
+            TerrainId::Water,
+        ] {
+            assert!(four_way.weight(terrain) > 0.05);
+        }
+        assert_normalized(four_way);
+
+        let three_way = field
+            .sample_world(grid_boundary(&definition, 16, 6))
+            .unwrap();
+        for terrain in [TerrainId::Grass, TerrainId::Dirt, TerrainId::MossyGrass] {
+            assert!(three_way.weight(terrain) > 0.05);
+        }
+        assert_normalized(three_way);
+    }
+
+    #[test]
+    fn diagonal_convex_and_concave_boundaries_are_continuous() {
+        let (definition, field) = terrain_junction_fixture();
+        let diagonal = field
+            .sample_world(grid_boundary(&definition, 4, 4))
+            .unwrap();
+        assert!(diagonal.weight(TerrainId::Grass) > 0.05);
+        assert!(diagonal.weight(TerrainId::Dirt) > 0.05);
+        assert_normalized(diagonal);
+        assert_continuous_near(&field, grid_boundary(&definition, 4, 4));
+        assert_continuous_near(&field, grid_boundary(&definition, 25, 1));
+        assert_continuous_near(&field, grid_boundary(&definition, 27, 2));
+    }
+
+    #[test]
+    fn isolated_patch_remains_visible_and_map_edges_clamp_safely() {
+        let (definition, field) = terrain_junction_fixture();
+        let patch_center = grid_boundary(&definition, 21, 3) + Vec2::new(16.0, -16.0);
+        let patch = field.sample_world(patch_center).unwrap();
+        assert_eq!(patch.weight(TerrainId::MossyGrass), 1.0);
+
+        let world_size = definition.size_tiles.as_vec2() * definition.tile_size_pixels.as_vec2();
+        let map_corner = world_size / 2.0;
+        let edge_sample = field.sample_world(map_corner).unwrap();
+        let outside_sample = field
+            .sample_world(map_corner + Vec2::splat(1024.0))
+            .unwrap();
+        assert_eq!(edge_sample, outside_sample);
+        assert_normalized(edge_sample);
+    }
+
+    #[test]
+    fn blend_is_continuous_across_a_virtual_sixteen_tile_chunk_boundary() {
+        let (definition, field) = terrain_junction_fixture();
+        let boundary = grid_boundary(&definition, 16, 4);
+        assert_continuous_near(&field, boundary);
+    }
+
+    #[test]
+    fn value_noise_is_continuous_across_negative_lattice_boundaries() {
+        for boundary in [-12.0, 0.0, 12.0] {
+            let before = value_noise(Vec2::new(boundary - 0.0001, -4.0), 1234);
+            let after = value_noise(Vec2::new(boundary + 0.0001, -4.0), 1234);
+            assert!((before - after).abs() < 0.01);
+        }
+    }
+
+    #[test]
+    fn junction_weight_texture_has_no_uninitialized_pixels() {
+        let (_, field) = terrain_junction_fixture();
+        let image = field.to_weight_image().unwrap();
+        let width = image.width() as usize;
+        let layer_size = width * image.height() as usize;
+        let data = image.data.unwrap();
+
+        for pixel in 0..layer_size {
+            let total: u16 = (0..TERRAIN_COUNT)
+                .map(|layer| u16::from(data[layer * layer_size + pixel]))
+                .sum();
+            assert!((254..=256).contains(&total));
+        }
     }
 
     #[test]

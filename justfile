@@ -125,7 +125,7 @@ terrain-tiles-check:
     cp -R "$output_dir" "$temp_dir/first"
     just terrain-tiles
     diff -ru "$temp_dir/first" "$output_dir"
-    tiled --quit "$output_dir"/*.tsx assets/levels/level-001.tmx
+    tiled --quit "$output_dir"/*.tsx assets/levels/level-001.tmx assets/fixtures/terrain-junctions.tmx
     result_file="$temp_dir/terrain-paint-check"
     tiled --evaluate ai/scripts/verify-tiled-terrain.js assets/levels/level-001.tmx assets/tiles/terrain-registry.tsv "$result_file"
     test "$(cat "$result_file")" = "PASS"
