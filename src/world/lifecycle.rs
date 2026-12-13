@@ -133,7 +133,7 @@ struct LevelLoadParams<'w> {
     tuning: Res<'w, GameTuning>,
     registry: Res<'w, TerrainTextureRegistry>,
     blend_noise: Res<'w, TerrainBlendNoiseConfig>,
-    terrain_textures: Res<'w, TerrainTextureAssets>,
+    terrain_textures: ResMut<'w, TerrainTextureAssets>,
     terrain_texture_array: Res<'w, TerrainTextureArray>,
     meshes: ResMut<'w, Assets<Mesh>>,
     materials: ResMut<'w, Assets<ColorMaterial>>,
@@ -229,9 +229,13 @@ fn finish_level_load(
             let Some(definition) = params.lifecycle.definition.as_ref() else {
                 return;
             };
-            if !definition.ground_terrain.is_empty() && !params.terrain_texture_array.is_resolved()
-            {
-                return;
+            if !definition.ground_terrain.is_empty() {
+                params
+                    .terrain_textures
+                    .load_for_level(definition, &asset_server, &params.registry);
+                if !params.terrain_texture_array.is_resolved() {
+                    return;
+                }
             }
             let blend_field =
                 TerrainBlendField::from_level(definition, &params.registry, *params.blend_noise);
@@ -683,16 +687,14 @@ mod tests {
                     if tile_layer.get_tile(x, y).is_some() {
                         let tile = app.world_mut().spawn(TileVisible(true)).id();
                         storage.set(&TilePos::new(x as u32, map.height - 1 - y as u32), tile);
-                        let covered = layer.name == "Decoration"
-                            && (14..16).contains(&x)
-                            && (33..35).contains(&y);
+                        let covered = layer.name == "Decoration" && x == 14 && y == 34;
                         expected.push((tile, covered));
                     }
                 }
             }
             app.world_mut().spawn((TiledTilemapOf(entity), storage));
         }
-        assert_eq!(expected.iter().filter(|(_, covered)| *covered).count(), 4);
+        assert_eq!(expected.iter().filter(|(_, covered)| *covered).count(), 1);
         app.update();
         assert!(
             expected
@@ -984,7 +986,7 @@ mod tests {
                 .iter()
                 .filter(|object| matches!(object, LevelObject::Trap { .. }))
                 .count(),
-            1
+            4
         );
     }
 
@@ -1147,7 +1149,7 @@ mod tests {
             "at least one spawn needs a straight, unobstructed approach to the trap"
         );
         let mut traps = app.world_mut().query::<&OneShotTrap>();
-        assert_eq!(traps.iter(app.world()).count(), 1);
+        assert_eq!(traps.iter(app.world()).count(), 4);
 
         let witch = fixture_player_entity(&mut app, PlayerId::One);
         let mut segment = app

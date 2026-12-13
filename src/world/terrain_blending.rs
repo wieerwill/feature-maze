@@ -1488,4 +1488,276 @@ mod tests {
                 .all(|weight| *weight == 0)
         );
     }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore = "requires native Metal rendering"]
+    fn offscreen_metal_terrain_modes_render_and_report_frame_times() {
+        use std::{thread, time::Instant};
+
+        use bevy::{
+            camera::RenderTarget,
+            image::Image,
+            render::{
+                RenderPlugin,
+                render_resource::{PollType, TextureFormat},
+                renderer::RenderDevice,
+            },
+            window::ExitCondition,
+            winit::WinitPlugin,
+        };
+
+        use crate::world::{
+            terrain::{TerrainTextureAssets, combine_terrain_texture_images},
+            terrain_rendering::{
+                TERRAIN_BLEND_RENDER_Z, TERRAIN_RENDER_Z, build_ground_terrain_blend_mesh,
+                build_ground_terrain_meshes,
+            },
+        };
+
+        const WIDTH: u32 = 1280;
+        const HEIGHT: u32 = 720;
+        const WARMUP_FRAMES: usize = 30;
+        const MEASURED_FRAMES: usize = 120;
+        const SAMPLES: usize = 5;
+
+        let definition = LevelDefinition::load("assets/fixtures/terrain-shoreline.tmx")
+            .expect("terrain performance fixture should parse");
+        let registry = TerrainTextureRegistry::default();
+        let mut app = App::new();
+        app.add_plugins(
+            DefaultPlugins
+                .set(WindowPlugin {
+                    primary_window: None,
+                    exit_condition: ExitCondition::DontExit,
+                    ..default()
+                })
+                .set(ImagePlugin::default_nearest())
+                .set(RenderPlugin {
+                    synchronous_pipeline_compilation: true,
+                    ..default()
+                })
+                .disable::<WinitPlugin>(),
+        )
+        .add_plugins(TerrainBlendPlugin)
+        .insert_resource(registry.clone());
+
+        let mut textures = TerrainTextureAssets::default();
+        textures.load_for_level(
+            &definition,
+            app.world().resource::<AssetServer>(),
+            &registry,
+        );
+        app.world_mut().insert_resource(textures);
+        app.finish();
+        app.cleanup();
+        let mut sub_apps = std::mem::take(app.sub_apps_mut());
+        let source_handles: Vec<_> = TerrainId::ALL
+            .into_iter()
+            .map(|terrain| {
+                sub_apps
+                    .main
+                    .world()
+                    .resource::<TerrainTextureAssets>()
+                    .handle(terrain)
+                    .cloned()
+                    .expect("each terrain should have a source image handle")
+            })
+            .collect();
+
+        let mut sources_loaded = false;
+        for _ in 0..1000 {
+            sub_apps.update();
+            sub_apps
+                .main
+                .world()
+                .resource::<RenderDevice>()
+                .wgpu_device()
+                .poll(PollType::Wait {
+                    submission_index: None,
+                    timeout: None,
+                })
+                .expect("Metal rendering should finish the frame");
+            sources_loaded = source_handles.iter().all(|handle| {
+                sub_apps
+                    .main
+                    .world()
+                    .resource::<Assets<Image>>()
+                    .get(handle)
+                    .is_some()
+            });
+            if sources_loaded {
+                break;
+            }
+            thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(sources_loaded, "terrain source images should load on Metal");
+
+        let source_images: Vec<_> = source_handles
+            .iter()
+            .map(|handle| {
+                sub_apps
+                    .main
+                    .world()
+                    .resource::<Assets<Image>>()
+                    .get(handle)
+                    .unwrap()
+                    .clone()
+            })
+            .collect();
+        let fallback_textures: std::collections::BTreeMap<_, _> =
+            TerrainId::ALL.into_iter().zip(source_handles).collect();
+        let source_refs: Vec<_> = source_images.iter().collect();
+        let texture_array = combine_terrain_texture_images(&source_refs)
+            .expect("terrain images should form the shader texture array");
+        let field = TerrainBlendField::from_level(
+            &definition,
+            &registry,
+            TerrainBlendNoiseConfig::default(),
+        );
+        let terrain_array_handle = sub_apps
+            .main
+            .world_mut()
+            .resource_mut::<Assets<Image>>()
+            .add(texture_array);
+        let weights_handle = sub_apps
+            .main
+            .world_mut()
+            .resource_mut::<Assets<Image>>()
+            .add(field.to_weight_image().unwrap());
+        let material = sub_apps
+            .main
+            .world_mut()
+            .resource_mut::<Assets<TerrainBlendMaterial>>()
+            .add(TerrainBlendMaterial::new(
+                terrain_array_handle,
+                weights_handle,
+                definition.size_tiles,
+                definition.tile_size_pixels,
+                &registry,
+                TerrainBlendNoiseConfig::default(),
+                field.noise_seed(),
+            ));
+        let target = sub_apps
+            .main
+            .world_mut()
+            .resource_mut::<Assets<Image>>()
+            .add(Image::new_target_texture(
+                WIDTH,
+                HEIGHT,
+                TextureFormat::Rgba8UnormSrgb,
+                None,
+            ));
+
+        {
+            let world = sub_apps.main.world_mut();
+            let meshes = build_ground_terrain_meshes(
+                &definition.ground_terrain,
+                definition.size_tiles,
+                definition.tile_size_pixels,
+                &registry,
+            );
+            for (terrain, mesh) in meshes {
+                let mesh = world.resource_mut::<Assets<Mesh>>().add(mesh);
+                let material = world
+                    .resource_mut::<Assets<ColorMaterial>>()
+                    .add(ColorMaterial {
+                        texture: fallback_textures.get(&terrain).cloned(),
+                        ..default()
+                    });
+                world.spawn((
+                    Mesh2d(mesh),
+                    MeshMaterial2d(material),
+                    Transform::from_xyz(0.0, 0.0, TERRAIN_RENDER_Z),
+                ));
+            }
+
+            let overlay_mesh =
+                world
+                    .resource_mut::<Assets<Mesh>>()
+                    .add(build_ground_terrain_blend_mesh(
+                        definition.size_tiles,
+                        definition.tile_size_pixels,
+                    ));
+            world.spawn((
+                Mesh2d(overlay_mesh),
+                MeshMaterial2d(material.clone()),
+                Transform::from_xyz(0.0, 0.0, TERRAIN_BLEND_RENDER_Z),
+            ));
+            world.spawn((
+                Camera2d,
+                RenderTarget::Image(target.into()),
+                Transform::default(),
+            ));
+        }
+
+        let mut samples = std::collections::BTreeMap::from([
+            ("plain", Vec::with_capacity(SAMPLES)),
+            ("textured", Vec::with_capacity(SAMPLES)),
+        ]);
+        for sample in 0..SAMPLES {
+            let views = if sample % 2 == 0 {
+                [
+                    (TerrainDiagnosticView::PlainColors, "plain"),
+                    (TerrainDiagnosticView::Textured, "textured"),
+                ]
+            } else {
+                [
+                    (TerrainDiagnosticView::Textured, "textured"),
+                    (TerrainDiagnosticView::PlainColors, "plain"),
+                ]
+            };
+            for (view, label) in views {
+                sub_apps
+                    .main
+                    .world_mut()
+                    .resource_mut::<Assets<TerrainBlendMaterial>>()
+                    .get_mut(&material)
+                    .unwrap()
+                    .set_diagnostic_view(view, 0);
+                for _ in 0..WARMUP_FRAMES {
+                    sub_apps.update();
+                    sub_apps
+                        .main
+                        .world()
+                        .resource::<RenderDevice>()
+                        .wgpu_device()
+                        .poll(PollType::Wait {
+                            submission_index: None,
+                            timeout: None,
+                        })
+                        .unwrap();
+                }
+
+                let started = Instant::now();
+                for _ in 0..MEASURED_FRAMES {
+                    sub_apps.update();
+                    sub_apps
+                        .main
+                        .world()
+                        .resource::<RenderDevice>()
+                        .wgpu_device()
+                        .poll(PollType::Wait {
+                            submission_index: None,
+                            timeout: None,
+                        })
+                        .unwrap();
+                }
+                samples
+                    .get_mut(label)
+                    .unwrap()
+                    .push(started.elapsed().as_secs_f64() * 1000.0 / MEASURED_FRAMES as f64);
+            }
+        }
+
+        for label in ["plain", "textured"] {
+            let mut values = samples.remove(label).unwrap();
+            values.sort_by(f64::total_cmp);
+            let median_ms = values[values.len() / 2];
+            println!(
+                "terrain benchmark adapter=Metal fixture=terrain-shoreline mode={label} resolution={WIDTH}x{HEIGHT} terrain_meshes=6 median_ms={median_ms:.3} fps={:.1} samples_ms={values:?}",
+                1000.0 / median_ms
+            );
+        }
+    }
 }

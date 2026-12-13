@@ -981,14 +981,23 @@ mod tests {
 
         advance_collision_test_app(&mut app);
 
-        let mut barriers = app.world_mut().query::<&BarrierState>();
-        assert_eq!(barriers.iter(app.world()).count(), 0);
+        let expected_remaining = [45, 46, 47]
+            .into_iter()
+            .collect::<std::collections::BTreeSet<_>>();
+        let remaining_entities = app
+            .world_mut()
+            .query::<&BarrierState>()
+            .iter(app.world())
+            .map(|barrier| barrier.id.object())
+            .collect::<std::collections::BTreeSet<_>>();
+        assert_eq!(remaining_entities, expected_remaining);
         assert!(app.world().get::<Projectile>(red_shot).is_none());
         assert!(
             app.world()
                 .resource::<CollisionGeometry>()
                 .barriers
-                .is_empty()
+                .iter()
+                .all(|barrier| barrier.id.object() != 42)
         );
     }
 

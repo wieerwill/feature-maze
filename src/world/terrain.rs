@@ -15,6 +15,8 @@ use bevy::{
     },
 };
 
+use super::level::LevelDefinition;
+
 const TERRAIN_ASSET_MANIFEST: &str = include_str!("../../assets/tiles/terrain-registry.tsv");
 
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -109,11 +111,24 @@ pub struct TerrainTextureRegistry {
 #[derive(Resource, Default)]
 pub struct TerrainTextureAssets {
     handles: BTreeMap<TerrainId, Handle<Image>>,
+    requested: bool,
 }
 
 impl TerrainTextureAssets {
     pub fn handle(&self, terrain: TerrainId) -> Option<&Handle<Image>> {
         self.handles.get(&terrain)
+    }
+
+    pub(crate) fn load_for_level(
+        &mut self,
+        definition: &LevelDefinition,
+        asset_server: &AssetServer,
+        registry: &TerrainTextureRegistry,
+    ) {
+        if self.requested || definition.ground_terrain.is_empty() {
+            return;
+        }
+        *self = terrain_texture_handles(asset_server, registry);
     }
 }
 
@@ -139,7 +154,7 @@ fn prepare_terrain_texture_array(
     images: ResMut<Assets<Image>>,
     mut texture_array: ResMut<TerrainTextureArray>,
 ) {
-    if texture_array.is_resolved() {
+    if texture_array.is_resolved() || !textures.requested {
         return;
     }
 
@@ -190,7 +205,7 @@ fn prepare_terrain_texture_array(
     }
 }
 
-fn combine_terrain_texture_images(images: &[&Image]) -> Result<Image, String> {
+pub(crate) fn combine_terrain_texture_images(images: &[&Image]) -> Result<Image, String> {
     let first = images
         .first()
         .copied()
@@ -589,27 +604,19 @@ impl Plugin for TerrainTextureRegistryPlugin {
         app.init_resource::<TerrainTextureRegistry>()
             .init_resource::<TerrainTextureAssets>()
             .init_resource::<TerrainTextureArray>()
-            .add_systems(
-                Startup,
-                (load_terrain_textures, report_registry_diagnostics),
-            )
+            .add_systems(Startup, report_registry_diagnostics)
             .add_systems(Update, prepare_terrain_texture_array);
     }
-}
-
-fn load_terrain_textures(
-    asset_server: Res<AssetServer>,
-    registry: Res<TerrainTextureRegistry>,
-    mut textures: ResMut<TerrainTextureAssets>,
-) {
-    *textures = terrain_texture_handles(&asset_server, &registry);
 }
 
 fn terrain_texture_handles(
     asset_server: &AssetServer,
     registry: &TerrainTextureRegistry,
 ) -> TerrainTextureAssets {
-    let mut textures = TerrainTextureAssets::default();
+    let mut textures = TerrainTextureAssets {
+        requested: true,
+        ..default()
+    };
     for terrain in TerrainId::ALL {
         let resolution = registry.resolve(terrain.as_str(), Path::new("assets"));
         textures.handles.insert(
@@ -930,25 +937,48 @@ mod tests {
     fn registered_textures_reuse_handles_and_missing_textures_use_grass() {
         let mut app = image_app();
         app.update();
-        let textures = app.world().resource::<TerrainTextureAssets>();
-        let handles: Vec<_> = TerrainId::ALL
-            .into_iter()
-            .map(|terrain| textures.handle(terrain).cloned().unwrap())
-            .collect();
+        let startup_textures = app.world().resource::<TerrainTextureAssets>();
+        assert!(!startup_textures.requested);
+        assert!(startup_textures.handles.is_empty());
+        let texture_array = app.world().resource::<TerrainTextureArray>();
+        assert!(texture_array.handle().is_none());
+        assert!(!texture_array.is_resolved());
 
         let registry = app.world().resource::<TerrainTextureRegistry>();
         assert_eq!(registry.fallback_id(), TerrainId::Grass);
         assert!(registry.validate(&assets_root()).is_empty());
 
+        let mut textures = TerrainTextureAssets::default();
+        let asset_server = app.world().resource::<AssetServer>();
+        for path in [
+            "assets/levels/level-001.tmx",
+            "assets/levels/level-002.tmx",
+            "assets/levels/level-003.tmx",
+            "assets/levels/level-004.tmx",
+        ] {
+            let definition = LevelDefinition::load(path).expect("production level should parse");
+            assert!(definition.ground_terrain.is_empty());
+            textures.load_for_level(&definition, asset_server, registry);
+        }
+        assert!(!textures.requested);
+        assert!(textures.handles.is_empty());
+
+        let definition = LevelDefinition::load("assets/fixtures/terrain-shoreline.tmx")
+            .expect("terrain fixture should parse");
+        assert!(!definition.ground_terrain.is_empty());
+        textures.load_for_level(&definition, asset_server, registry);
+        let handles: Vec<_> = TerrainId::ALL
+            .into_iter()
+            .map(|terrain| textures.handle(terrain).cloned().unwrap())
+            .collect();
+        assert!(textures.requested);
+
         let unique_handles: HashSet<_> = handles.iter().map(|handle| handle.id()).collect();
         assert_eq!(unique_handles.len(), TerrainId::ALL.len());
 
-        let repeated_load = terrain_texture_handles(
-            app.world().resource::<AssetServer>(),
-            app.world().resource::<TerrainTextureRegistry>(),
-        );
+        textures.load_for_level(&definition, asset_server, registry);
         for (terrain, original) in TerrainId::ALL.into_iter().zip(&handles) {
-            assert_eq!(repeated_load.handle(terrain).unwrap().id(), original.id());
+            assert_eq!(textures.handle(terrain).unwrap().id(), original.id());
         }
 
         let mut registry = TerrainTextureRegistry::default();
