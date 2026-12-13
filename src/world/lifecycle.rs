@@ -18,7 +18,10 @@ use crate::{
         AbilityKind, AbilitySlots, CharacterKind, GameTuning, PlayerId, PlayerIdentity,
         StableObjectId,
     },
-    player::{PlayerBody, PlayerFacing, PlayerMovementSegment},
+    player::{
+        PLAYER_SPRITE_COLUMNS, PLAYER_SPRITE_SHEET_PATH, PlayerBody, PlayerFacing,
+        PlayerMovementSegment, PlayerSpriteAnimation,
+    },
     state::GameState,
 };
 
@@ -136,6 +139,7 @@ struct LevelLoadParams<'w> {
     materials: ResMut<'w, Assets<ColorMaterial>>,
     blend_materials: ResMut<'w, Assets<TerrainBlendMaterial>>,
     images: ResMut<'w, Assets<Image>>,
+    texture_atlases: ResMut<'w, Assets<TextureAtlasLayout>>,
     lifecycle: ResMut<'w, LevelLifecycle>,
     geometry: ResMut<'w, CollisionGeometry>,
     timer: ResMut<'w, LevelTimer>,
@@ -223,6 +227,7 @@ fn finish_level_load(
                 &params.config,
                 &params.tuning,
                 &asset_server,
+                &mut params.texture_atlases,
             );
             for (terrain, mesh) in build_ground_terrain_meshes(
                 &definition.ground_terrain,
@@ -335,6 +340,7 @@ fn spawn_level_objects(
     config: &LevelLifecycleConfig,
     tuning: &GameTuning,
     asset_server: &AssetServer,
+    texture_atlases: &mut Assets<TextureAtlasLayout>,
 ) {
     let ability_preset = config
         .feature_registry
@@ -344,6 +350,19 @@ fn spawn_level_objects(
     let blue_door_image = asset_server.load(BLUE_DOOR_IMAGE);
     let button_unpressed_image = asset_server.load(BUTTON_UNPRESSED_IMAGE);
     let button_pressed_image = asset_server.load(BUTTON_PRESSED_IMAGE);
+    let player_sprite_sheet = asset_server.load(PLAYER_SPRITE_SHEET_PATH);
+    let player_sprite_layout = texture_atlases.add(TextureAtlasLayout::from_grid(
+        UVec2::splat(tuning.tile_size_world_units as u32),
+        PLAYER_SPRITE_COLUMNS,
+        2,
+        None,
+        None,
+    ));
+    let player_sprite_assets = PlayerSpriteAssets {
+        sheet: player_sprite_sheet,
+        layout: player_sprite_layout,
+        tile_size: tuning.tile_size_world_units,
+    };
     for object in &definition.objects {
         match object {
             LevelObject::Spawn {
@@ -357,6 +376,7 @@ fn spawn_level_objects(
                 *position,
                 ability_preset.slots_for(*character),
                 AbilityResources::full(tuning),
+                &player_sprite_assets,
             ),
             LevelObject::Barrier { id, color, bounds }
             | LevelObject::Destructible { id, color, bounds } => {
@@ -474,6 +494,12 @@ fn spawn_level_objects(
     }
 }
 
+struct PlayerSpriteAssets {
+    sheet: Handle<Image>,
+    layout: Handle<TextureAtlasLayout>,
+    tile_size: f32,
+}
+
 fn spawn_player(
     commands: &mut Commands,
     spawn_id: StableObjectId,
@@ -481,21 +507,20 @@ fn spawn_player(
     position: Vec2,
     abilities: AbilitySlots,
     resources: AbilityResources,
+    sprite_assets: &PlayerSpriteAssets,
 ) {
-    let (player, name, color, size) = match character {
-        CharacterKind::Witch => (
-            PlayerId::One,
-            "Witch",
-            Color::srgb(0.75, 0.35, 0.82),
-            Vec2::new(22.0, 28.0),
-        ),
-        CharacterKind::Druid => (
-            PlayerId::Two,
-            "Druid",
-            Color::srgb(0.35, 0.75, 0.42),
-            Vec2::new(28.0, 22.0),
-        ),
+    let (player, name, atlas_index) = match character {
+        CharacterKind::Witch => (PlayerId::One, "Witch", 0),
+        CharacterKind::Druid => (PlayerId::Two, "Druid", PLAYER_SPRITE_COLUMNS as usize),
     };
+    let mut sprite = Sprite::from_atlas_image(
+        sprite_assets.sheet.clone(),
+        TextureAtlas {
+            layout: sprite_assets.layout.clone(),
+            index: atlas_index,
+        },
+    );
+    sprite.custom_size = Some(Vec2::splat(sprite_assets.tile_size));
     commands.spawn((
         LevelOwned,
         Name::new(name),
@@ -509,9 +534,10 @@ fn spawn_player(
         },
         PlayerSpawnId(spawn_id),
         PlayerBody {
-            half_extents: Vec2::splat(16.0),
+            half_extents: Vec2::splat(sprite_assets.tile_size / 2.0),
         },
-        Sprite::from_color(color, size),
+        PlayerSpriteAnimation::default(),
+        sprite,
         Transform::from_translation(position.extend(2.0)),
     ));
 }
@@ -565,7 +591,7 @@ mod tests {
 
     use bevy::{
         app::AppExit,
-        ecs::system::RunSystemOnce,
+        ecs::system::{RunSystemOnce, SystemParam},
         input::gamepad::{GamepadButtonStateChangedEvent, GamepadConnectionEvent},
         prelude::*,
         state::app::StatesPlugin,
@@ -575,8 +601,9 @@ mod tests {
     use super::{
         AuthoredCheckpoint, AuthoredLevelObject, DEFAULT_LEVEL_ASSET_PATH,
         DEFAULT_LEVEL_DEFINITION_PATH, LevelLifecycle, LevelLifecycleConfig, LevelLoadStatus,
-        LevelOwned, PlayerFacing, PlayerIdentity, PlayerSpawnId, despawn_level_entities, fail_load,
-        load_validated_level, reset_config_to_first_level, spawn_level_objects, unload_level,
+        LevelOwned, PLAYER_SPRITE_COLUMNS, PlayerFacing, PlayerIdentity, PlayerSpawnId,
+        despawn_level_entities, fail_load, load_validated_level, reset_config_to_first_level,
+        spawn_level_objects, unload_level,
     };
     use crate::{
         abilities::{AbilityPlugin, AbilityResources, Projectile},
@@ -669,24 +696,28 @@ mod tests {
     #[derive(Resource)]
     struct FixtureDefinition(LevelDefinition);
 
-    fn spawn_disposable_fixture(
-        mut commands: Commands,
-        asset_server: Res<AssetServer>,
-        definition: Res<FixtureDefinition>,
-        config: Res<LevelLifecycleConfig>,
-        tuning: Res<GameTuning>,
-        mut checkpoints: ResMut<CheckpointRuntime>,
-        mut geometry: ResMut<CollisionGeometry>,
-    ) {
+    #[derive(SystemParam)]
+    struct FixtureSpawnParams<'w> {
+        asset_server: Res<'w, AssetServer>,
+        texture_atlases: ResMut<'w, Assets<TextureAtlasLayout>>,
+        definition: Res<'w, FixtureDefinition>,
+        config: Res<'w, LevelLifecycleConfig>,
+        tuning: Res<'w, GameTuning>,
+        checkpoints: ResMut<'w, CheckpointRuntime>,
+        geometry: ResMut<'w, CollisionGeometry>,
+    }
+
+    fn spawn_disposable_fixture(mut commands: Commands, mut params: FixtureSpawnParams) {
         despawn_level_entities(&mut commands);
-        checkpoints.reset(&definition.0);
-        *geometry = definition.0.collision_geometry();
+        params.checkpoints.reset(&params.definition.0);
+        *params.geometry = params.definition.0.collision_geometry();
         spawn_level_objects(
             &mut commands,
-            &definition.0,
-            &config,
-            &tuning,
-            &asset_server,
+            &params.definition.0,
+            &params.config,
+            &params.tuning,
+            &params.asset_server,
+            &mut params.texture_atlases,
         );
     }
 
@@ -751,6 +782,7 @@ mod tests {
             .add_plugins(GameFlowPlugin)
             .add_plugins(AssetPlugin::default())
             .add_plugins(ImagePlugin::default_nearest())
+            .add_plugins(bevy::image::TextureAtlasPlugin)
             .insert_resource(GameTuning::default())
             .insert_resource(config)
             .insert_resource(FixtureDefinition(definition.clone()))
@@ -808,6 +840,7 @@ mod tests {
     fn run_test_cycle(
         mut commands: Commands,
         asset_server: Res<AssetServer>,
+        mut texture_atlases: ResMut<Assets<TextureAtlasLayout>>,
         mut cycle: ResMut<TestCycle>,
     ) {
         match cycle.step {
@@ -818,6 +851,7 @@ mod tests {
                     &cycle.config,
                     &cycle.tuning,
                     &asset_server,
+                    &mut texture_atlases,
                 );
                 spawn_fixture_terrain_rendering(&mut commands, &cycle.definition);
                 cycle.step += 1;
@@ -953,6 +987,51 @@ mod tests {
         assert_eq!(buttons.len(), 4);
         assert!(buttons.iter().all(|pressed| !pressed));
         assert_eq!(app.world().resource::<CollisionGeometry>().doors.len(), 2);
+    }
+
+    #[test]
+    fn players_spawn_on_the_correct_sprite_row_with_32_unit_collision_boxes() {
+        let (mut app, _) = m2_fixture_test_app(LevelLifecycleConfig::default());
+        let players: Vec<_> = {
+            let world = app.world_mut();
+            let mut query = world.query::<(&PlayerIdentity, &PlayerBody, &Sprite)>();
+            query
+                .iter(world)
+                .map(|(identity, body, sprite)| {
+                    let atlas = sprite
+                        .texture_atlas
+                        .as_ref()
+                        .expect("player sprite should use the shared atlas");
+                    (
+                        identity.character(),
+                        body.half_extents,
+                        sprite.custom_size,
+                        atlas.index,
+                        atlas.layout.clone(),
+                    )
+                })
+                .collect()
+        };
+
+        assert_eq!(players.len(), 2);
+        for (character, half_extents, custom_size, atlas_index, layout_handle) in players {
+            assert_eq!(half_extents, Vec2::splat(16.0));
+            assert_eq!(custom_size, Some(Vec2::splat(32.0)));
+            assert_eq!(
+                atlas_index,
+                match character {
+                    CharacterKind::Witch => 0,
+                    CharacterKind::Druid => 4,
+                }
+            );
+            let layout = app
+                .world()
+                .resource::<Assets<TextureAtlasLayout>>()
+                .get(&layout_handle)
+                .expect("player atlas layout should be registered");
+            assert_eq!(layout.size, UVec2::new(128, 64));
+            assert_eq!(layout.textures.len(), 8);
+        }
     }
 
     #[test]
@@ -1106,6 +1185,7 @@ mod tests {
         let mut app = App::new();
         app.add_plugins(AssetPlugin::default())
             .add_plugins(ImagePlugin::default_nearest())
+            .add_plugins(bevy::image::TextureAtlasPlugin)
             .insert_resource(TestCycle {
                 step: 0,
                 definition,
@@ -1216,7 +1296,7 @@ mod tests {
                     body.half_extents,
                     facing.0,
                     sprite.custom_size,
-                    sprite.color,
+                    sprite.texture_atlas.as_ref().map(|atlas| atlas.index),
                 )
             })
             .collect();
@@ -1229,8 +1309,8 @@ mod tests {
             Vec2::new(-464.0, 272.0),
             Vec2::splat(16.0),
             Vec2::Y,
-            Some(Vec2::new(22.0, 28.0)),
-            Color::srgb(0.75, 0.35, 0.82),
+            Some(Vec2::splat(32.0)),
+            Some(0),
         )));
         assert!(players.contains(&(
             CharacterKind::Druid,
@@ -1240,8 +1320,8 @@ mod tests {
             Vec2::new(496.0, -272.0),
             Vec2::splat(16.0),
             Vec2::Y,
-            Some(Vec2::new(28.0, 22.0)),
-            Color::srgb(0.35, 0.75, 0.42),
+            Some(Vec2::splat(32.0)),
+            Some(PLAYER_SPRITE_COLUMNS as usize),
         )));
         let abilities: Vec<_> = app
             .world_mut()
@@ -1481,6 +1561,7 @@ mod tests {
         let mut app = App::new();
         app.add_plugins(AssetPlugin::default())
             .add_plugins(ImagePlugin::default_nearest())
+            .add_plugins(bevy::image::TextureAtlasPlugin)
             .insert_resource(TestCycle {
                 step: 0,
                 definition,

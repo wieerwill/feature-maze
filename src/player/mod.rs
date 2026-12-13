@@ -8,6 +8,10 @@ use crate::{
     world::level::CollisionGeometry,
 };
 
+pub(crate) const PLAYER_SPRITE_SHEET_PATH: &str = "player-characters.png";
+pub(crate) const PLAYER_SPRITE_COLUMNS: u32 = 4;
+const PLAYER_WALK_FRAME_SECONDS: f32 = 0.12;
+
 #[derive(Component, Clone, Copy, Debug, PartialEq)]
 pub struct PlayerBody {
     pub half_extents: Vec2,
@@ -28,6 +32,12 @@ pub struct PlayerMovementSegment {
     pub end: Vec2,
 }
 
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
+pub struct PlayerSpriteAnimation {
+    frame_index: usize,
+    frame_elapsed_seconds: f32,
+}
+
 pub struct PlayerPlugin;
 
 impl Plugin for PlayerPlugin {
@@ -35,6 +45,10 @@ impl Plugin for PlayerPlugin {
         app.add_systems(
             Update,
             move_players.in_set(GameplaySet::MovementAndCollision),
+        )
+        .add_systems(
+            Update,
+            animate_player_sprites.in_set(GameplaySet::CameraAndHud),
         );
     }
 }
@@ -130,6 +144,64 @@ fn move_players(
             facing.0 = motion.intent.normalize();
         }
     }
+}
+
+fn animate_player_sprites(
+    time: Res<Time<Virtual>>,
+    mut players: Query<(
+        &PlayerIdentity,
+        &PlayerFacing,
+        &PlayerMovementSegment,
+        &mut PlayerSpriteAnimation,
+        &mut Sprite,
+        &mut Transform,
+    )>,
+) {
+    for (identity, facing, movement, mut animation, mut sprite, mut transform) in &mut players {
+        let is_moving = movement.start.distance_squared(movement.end) > f32::EPSILON;
+        advance_player_sprite_animation(&mut animation, is_moving, time.delta_secs());
+        if facing.0 != Vec2::ZERO {
+            transform.rotation = Quat::from_rotation_z(sprite_rotation(facing.0));
+        }
+        let Some(atlas) = sprite.texture_atlas.as_mut() else {
+            continue;
+        };
+        atlas.index = player_sprite_index(identity.character(), animation.frame_index);
+    }
+}
+
+fn advance_player_sprite_animation(
+    animation: &mut PlayerSpriteAnimation,
+    is_moving: bool,
+    delta_seconds: f32,
+) {
+    if !is_moving {
+        animation.frame_index = 0;
+        animation.frame_elapsed_seconds = 0.0;
+        return;
+    }
+
+    if animation.frame_index == 0 {
+        animation.frame_index = 1;
+    }
+    animation.frame_elapsed_seconds += delta_seconds;
+    if animation.frame_elapsed_seconds >= PLAYER_WALK_FRAME_SECONDS {
+        let steps = (animation.frame_elapsed_seconds / PLAYER_WALK_FRAME_SECONDS).floor() as usize;
+        animation.frame_elapsed_seconds %= PLAYER_WALK_FRAME_SECONDS;
+        animation.frame_index = 1 + (animation.frame_index - 1 + steps) % 3;
+    }
+}
+
+fn player_sprite_index(character: CharacterKind, frame_index: usize) -> usize {
+    let row = match character {
+        CharacterKind::Witch => 0,
+        CharacterKind::Druid => 1,
+    };
+    row * PLAYER_SPRITE_COLUMNS as usize + frame_index.min(PLAYER_SPRITE_COLUMNS as usize - 1)
+}
+
+fn sprite_rotation(facing: Vec2) -> f32 {
+    facing.y.atan2(facing.x) - std::f32::consts::FRAC_PI_2
 }
 
 fn resolve_pair_movement_with_camera(
@@ -360,9 +432,111 @@ mod tests {
     use bevy::prelude::*;
 
     use super::{
-        PlayerBody, PlayerFacing, PlayerMovementSegment, PlayerProposal, move_players,
+        PlayerBody, PlayerFacing, PlayerMovementSegment, PlayerProposal, PlayerSpriteAnimation,
+        advance_player_sprite_animation, animate_player_sprites, move_players, player_sprite_index,
         players_overlap, resolve_pair_movement_with_camera, resolve_player_movement,
+        sprite_rotation,
     };
+
+    #[test]
+    fn sprite_sheet_rows_select_witch_then_druid() {
+        assert_eq!(player_sprite_index(CharacterKind::Witch, 0), 0);
+        assert_eq!(player_sprite_index(CharacterKind::Witch, 3), 3);
+        assert_eq!(player_sprite_index(CharacterKind::Druid, 0), 4);
+        assert_eq!(player_sprite_index(CharacterKind::Druid, 3), 7);
+    }
+
+    #[test]
+    fn sprite_rotation_follows_top_down_movement_direction() {
+        let half_pi = std::f32::consts::FRAC_PI_2;
+        assert!(sprite_rotation(Vec2::Y).abs() < 0.001);
+        assert!((sprite_rotation(Vec2::X) + half_pi).abs() < 0.001);
+        assert!((sprite_rotation(Vec2::NEG_Y) + std::f32::consts::PI).abs() < 0.001);
+        assert!((sprite_rotation(Vec2::NEG_X) - half_pi).abs() < 0.001);
+    }
+
+    #[test]
+    fn walking_cycles_frames_and_stopping_restores_idle() {
+        let mut animation = PlayerSpriteAnimation::default();
+        advance_player_sprite_animation(&mut animation, true, 0.0);
+        assert_eq!(animation.frame_index, 1);
+        advance_player_sprite_animation(&mut animation, true, 0.12);
+        assert_eq!(animation.frame_index, 2);
+        advance_player_sprite_animation(&mut animation, true, 0.12);
+        assert_eq!(animation.frame_index, 3);
+        advance_player_sprite_animation(&mut animation, true, 0.12);
+        assert_eq!(animation.frame_index, 1);
+        advance_player_sprite_animation(&mut animation, false, 0.0);
+        assert_eq!(animation.frame_index, 0);
+        assert_eq!(animation.frame_elapsed_seconds, 0.0);
+    }
+
+    #[test]
+    fn sprite_animation_rotates_while_moving_and_keeps_facing_when_idle() {
+        let mut app = App::new();
+        app.insert_resource(Time::<Virtual>::default())
+            .add_systems(Update, animate_player_sprites);
+        let player = app
+            .world_mut()
+            .spawn((
+                PlayerIdentity::for_player(PlayerId::One),
+                PlayerFacing(Vec2::X),
+                PlayerMovementSegment {
+                    start: Vec2::ZERO,
+                    end: Vec2::X,
+                },
+                PlayerSpriteAnimation::default(),
+                Sprite::from_atlas_image(
+                    Handle::default(),
+                    TextureAtlas {
+                        layout: Handle::default(),
+                        index: 0,
+                    },
+                ),
+                Transform::default(),
+            ))
+            .id();
+
+        app.update();
+
+        let transform = app.world().get::<Transform>(player).unwrap();
+        assert!(
+            (transform.rotation.to_euler(EulerRot::ZYX).0 + std::f32::consts::FRAC_PI_2).abs()
+                < 0.001
+        );
+        assert_eq!(
+            app.world()
+                .get::<Sprite>(player)
+                .unwrap()
+                .texture_atlas
+                .as_ref()
+                .unwrap()
+                .index,
+            1
+        );
+
+        app.world_mut()
+            .get_mut::<PlayerMovementSegment>(player)
+            .unwrap()
+            .end = Vec2::ZERO;
+        app.update();
+
+        let transform = app.world().get::<Transform>(player).unwrap();
+        assert!(
+            (transform.rotation.to_euler(EulerRot::ZYX).0 + std::f32::consts::FRAC_PI_2).abs()
+                < 0.001
+        );
+        assert_eq!(
+            app.world()
+                .get::<Sprite>(player)
+                .unwrap()
+                .texture_atlas
+                .as_ref()
+                .unwrap()
+                .index,
+            0
+        );
+    }
     use crate::{
         input::MappedMovementIntent,
         model::{
