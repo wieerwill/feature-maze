@@ -97,11 +97,11 @@ terrain-tiles:
     done
     cat >> "$output_dir/terrain-brush.tsx" <<'EOF'
      <wangsets>
-      <wangset name="Terrain" type="corner" tile="-1">
+      <wangset name="Ground Terrain" type="corner" tile="0">
     EOF
     for index in "${!terrain_ids[@]}"; do
       cat >> "$output_dir/terrain-brush.tsx" <<EOF
-       <wangcolor name="${terrain_labels[$index]}" color="${terrain_colors[$index]}" tile="-1" probability="1"/>
+       <wangcolor name="${terrain_labels[$index]}" color="${terrain_colors[$index]}" tile="$index" probability="1"/>
     EOF
     done
     for index in "${!terrain_ids[@]}"; do
@@ -126,6 +126,9 @@ terrain-tiles-check:
     just terrain-tiles
     diff -ru "$temp_dir/first" "$output_dir"
     tiled --quit "$output_dir"/*.tsx assets/levels/level-001.tmx
+    result_file="$temp_dir/terrain-paint-check"
+    tiled --evaluate ai/scripts/verify-tiled-terrain.js assets/levels/level-001.tmx assets/tiles/terrain-registry.tsv "$result_file"
+    test "$(cat "$result_file")" = "PASS"
 
 ai-chat:
   ./ai/scripts/llama-chat.sh

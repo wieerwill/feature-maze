@@ -32,17 +32,17 @@
    <properties><property name="terrain_id" type="string" value="mixed_ground"/></properties>
   </tile>
  <wangsets>
-  <wangset name="Terrain" type="corner" tile="-1">
-   <wangcolor name="Grass" color="#79bd5f" tile="-1" probability="1"/>
-   <wangcolor name="Mossy Grass" color="#73955b" tile="-1" probability="1"/>
-   <wangcolor name="Dark Grass" color="#4b633e" tile="-1" probability="1"/>
-   <wangcolor name="Mud" color="#8b664a" tile="-1" probability="1"/>
-   <wangcolor name="Water" color="#5b9fd2" tile="-1" probability="1"/>
-   <wangcolor name="Dirt" color="#a27b50" tile="-1" probability="1"/>
-   <wangcolor name="Bog" color="#78894d" tile="-1" probability="1"/>
-   <wangcolor name="Leaf Litter" color="#a4623e" tile="-1" probability="1"/>
-   <wangcolor name="Lichen" color="#5f9a78" tile="-1" probability="1"/>
-   <wangcolor name="Mixed Ground" color="#899452" tile="-1" probability="1"/>
+  <wangset name="Ground Terrain" type="corner" tile="0">
+   <wangcolor name="Grass" color="#79bd5f" tile="0" probability="1"/>
+   <wangcolor name="Mossy Grass" color="#73955b" tile="1" probability="1"/>
+   <wangcolor name="Dark Grass" color="#4b633e" tile="2" probability="1"/>
+   <wangcolor name="Mud" color="#8b664a" tile="3" probability="1"/>
+   <wangcolor name="Water" color="#5b9fd2" tile="4" probability="1"/>
+   <wangcolor name="Dirt" color="#a27b50" tile="5" probability="1"/>
+   <wangcolor name="Bog" color="#78894d" tile="6" probability="1"/>
+   <wangcolor name="Leaf Litter" color="#a4623e" tile="7" probability="1"/>
+   <wangcolor name="Lichen" color="#5f9a78" tile="8" probability="1"/>
+   <wangcolor name="Mixed Ground" color="#899452" tile="9" probability="1"/>
     <wangtile tileid="0" wangid="0,1,0,1,0,1,0,1"/>
     <wangtile tileid="1" wangid="0,2,0,2,0,2,0,2"/>
     <wangtile tileid="2" wangid="0,3,0,3,0,3,0,3"/>
