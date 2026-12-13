@@ -8,6 +8,10 @@ use std::path::Path;
 use crate::{
     abilities::AbilityResources,
     checkpoint::{AuthoredCheckpoint, CheckpointRuntime},
+    doors::{
+        BLUE_DOOR_IMAGE, BUTTON_PRESSED_IMAGE, BUTTON_UNPRESSED_IMAGE, RED_DOOR_IMAGE,
+        RuntimeButton, RuntimeDoor,
+    },
     features::{FeatureRegistry, OneShotTrap},
     model::{
         AbilityKind, AbilitySlots, CharacterKind, GameTuning, PlayerId, PlayerIdentity,
@@ -209,7 +213,13 @@ fn finish_level_load(
             let blend_field =
                 TerrainBlendField::from_level(definition, &params.registry, *params.blend_noise);
             *params.geometry = definition.collision_geometry();
-            spawn_level_objects(&mut commands, definition, &params.config, &params.tuning);
+            spawn_level_objects(
+                &mut commands,
+                definition,
+                &params.config,
+                &params.tuning,
+                &asset_server,
+            );
             for (terrain, mesh) in build_ground_terrain_meshes(
                 &definition.ground_terrain,
                 definition.size_tiles,
@@ -320,11 +330,16 @@ fn spawn_level_objects(
     definition: &LevelDefinition,
     config: &LevelLifecycleConfig,
     tuning: &GameTuning,
+    asset_server: &AssetServer,
 ) {
     let ability_preset = config
         .feature_registry
         .ability_preset(&definition.initial_preset)
         .expect("level validation ensures its ability preset is registered");
+    let red_door_image = asset_server.load(RED_DOOR_IMAGE);
+    let blue_door_image = asset_server.load(BLUE_DOOR_IMAGE);
+    let button_unpressed_image = asset_server.load(BUTTON_UNPRESSED_IMAGE);
+    let button_pressed_image = asset_server.load(BUTTON_PRESSED_IMAGE);
     for object in &definition.objects {
         match object {
             LevelObject::Spawn {
@@ -406,6 +421,49 @@ fn spawn_level_objects(
                     },
                 ));
             }
+            LevelObject::Door { id, color, bounds } => {
+                let (color_name, image) = match color {
+                    AbilityKind::RedFireball => ("Red", red_door_image.clone()),
+                    AbilityKind::BlueFireball => ("Blue", blue_door_image.clone()),
+                };
+                let center = (bounds.min + bounds.max) / 2.0;
+                commands.spawn((
+                    LevelOwned,
+                    Name::new(format!("{color_name} door {}", id.object())),
+                    AuthoredLevelObject(object.clone()),
+                    RuntimeDoor {
+                        id: *id,
+                        bounds: *bounds,
+                        is_open: false,
+                        closed_image: image.clone(),
+                    },
+                    Sprite::from_image(image),
+                    Transform::from_translation(center.extend(1.0)),
+                    Visibility::Visible,
+                ));
+            }
+            LevelObject::Button {
+                id,
+                door_id,
+                bounds,
+            } => {
+                let center = (bounds.min + bounds.max) / 2.0;
+                commands.spawn((
+                    LevelOwned,
+                    Name::new(format!("Door button {}", id.object())),
+                    AuthoredLevelObject(object.clone()),
+                    RuntimeButton {
+                        id: *id,
+                        door_id: *door_id,
+                        bounds: *bounds,
+                        is_pressed: false,
+                        unpressed_image: button_unpressed_image.clone(),
+                        pressed_image: button_pressed_image.clone(),
+                    },
+                    Sprite::from_image(button_unpressed_image.clone()),
+                    Transform::from_translation(center.extend(1.0)),
+                ));
+            }
             _ => {
                 let id = object_id(object);
                 commands.spawn((
@@ -467,6 +525,8 @@ fn object_id(object: &LevelObject) -> u32 {
         | LevelObject::Traversal { id, .. }
         | LevelObject::Barrier { id, .. }
         | LevelObject::Destructible { id, .. }
+        | LevelObject::Door { id, .. }
+        | LevelObject::Button { id, .. }
         | LevelObject::Trap { id, .. }
         | LevelObject::Checkpoint { id, .. }
         | LevelObject::Respawn { id, .. }
@@ -526,6 +586,7 @@ mod tests {
             CheckpointActivationState, CheckpointId, CheckpointPlugin, CheckpointRuntime,
         },
         debug::DebugPlugin,
+        doors::{RuntimeButton, RuntimeDoor},
         features::{FeaturePlugin, OneShotTrap},
         goal::GoalPlugin,
         input::{
@@ -612,6 +673,7 @@ mod tests {
 
     fn spawn_disposable_fixture(
         mut commands: Commands,
+        asset_server: Res<AssetServer>,
         definition: Res<FixtureDefinition>,
         config: Res<LevelLifecycleConfig>,
         tuning: Res<GameTuning>,
@@ -621,7 +683,13 @@ mod tests {
         despawn_level_entities(&mut commands);
         checkpoints.reset(&definition.0);
         *geometry = definition.0.collision_geometry();
-        spawn_level_objects(&mut commands, &definition.0, &config, &tuning);
+        spawn_level_objects(
+            &mut commands,
+            &definition.0,
+            &config,
+            &tuning,
+            &asset_server,
+        );
     }
 
     fn fixture_player_entity(app: &mut App, player: PlayerId) -> Entity {
@@ -683,6 +751,8 @@ mod tests {
         let mut app = App::new();
         app.add_plugins(StatesPlugin)
             .add_plugins(GameFlowPlugin)
+            .add_plugins(AssetPlugin::default())
+            .add_plugins(ImagePlugin::default_nearest())
             .insert_resource(GameTuning::default())
             .insert_resource(config)
             .insert_resource(FixtureDefinition(definition.clone()))
@@ -737,7 +807,11 @@ mod tests {
         tuning: GameTuning,
     }
 
-    fn run_test_cycle(mut commands: Commands, mut cycle: ResMut<TestCycle>) {
+    fn run_test_cycle(
+        mut commands: Commands,
+        asset_server: Res<AssetServer>,
+        mut cycle: ResMut<TestCycle>,
+    ) {
         match cycle.step {
             0 | 2 | 4 => {
                 spawn_level_objects(
@@ -745,6 +819,7 @@ mod tests {
                     &cycle.definition,
                     &cycle.config,
                     &cycle.tuning,
+                    &asset_server,
                 );
                 spawn_fixture_terrain_rendering(&mut commands, &cycle.definition);
                 cycle.step += 1;
@@ -849,6 +924,37 @@ mod tests {
                 .count(),
             1
         );
+    }
+
+    #[test]
+    fn door_fixture_spawns_closed_doors_and_unpressed_linked_buttons() {
+        let config = LevelLifecycleConfig {
+            definition_path: "assets/fixtures/doors.tmx".into(),
+            asset_path: "fixtures/doors.tmx".into(),
+            ..default()
+        };
+        let (mut app, _) = m2_fixture_test_app(config);
+        let world = app.world_mut();
+        let doors: Vec<_> = world
+            .query::<(&RuntimeDoor, &Visibility)>()
+            .iter(world)
+            .map(|(door, visibility)| (door.is_open, *visibility))
+            .collect();
+        let buttons: Vec<_> = world
+            .query::<&RuntimeButton>()
+            .iter(world)
+            .map(|button| button.is_pressed)
+            .collect();
+
+        assert_eq!(doors.len(), 2);
+        assert!(
+            doors
+                .iter()
+                .all(|(open, visibility)| { !open && *visibility == Visibility::Visible })
+        );
+        assert_eq!(buttons.len(), 4);
+        assert!(buttons.iter().all(|pressed| !pressed));
+        assert_eq!(app.world().resource::<CollisionGeometry>().doors.len(), 2);
     }
 
     #[test]
@@ -998,13 +1104,15 @@ mod tests {
         let authored_objects = object_count - 2;
         let config = LevelLifecycleConfig::default();
         let mut app = App::new();
-        app.insert_resource(TestCycle {
-            step: 0,
-            definition,
-            config,
-            tuning: GameTuning::default(),
-        })
-        .add_systems(Update, run_test_cycle);
+        app.add_plugins(AssetPlugin::default())
+            .add_plugins(ImagePlugin::default_nearest())
+            .insert_resource(TestCycle {
+                step: 0,
+                definition,
+                config,
+                tuning: GameTuning::default(),
+            })
+            .add_systems(Update, run_test_cycle);
         app.update();
         assert_eq!(
             app.world_mut()
@@ -1373,13 +1481,15 @@ mod tests {
             .validate(&feature_ids, &preset_ids)
             .expect("alternate preset should be registered");
         let mut app = App::new();
-        app.insert_resource(TestCycle {
-            step: 0,
-            definition,
-            config,
-            tuning: GameTuning::default(),
-        })
-        .add_systems(Update, run_test_cycle);
+        app.add_plugins(AssetPlugin::default())
+            .add_plugins(ImagePlugin::default_nearest())
+            .insert_resource(TestCycle {
+                step: 0,
+                definition,
+                config,
+                tuning: GameTuning::default(),
+            })
+            .add_systems(Update, run_test_cycle);
         app.update();
 
         let players: Vec<_> = app

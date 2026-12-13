@@ -70,7 +70,7 @@ fn select_debug_fixture(mut config: ResMut<LevelLifecycleConfig>) {
         warn!("Ignoring invalid FEATURE_LABYRINTH_LEVEL fixture path");
         return;
     }
-    info!("Using terrain preview fixture {}", config.asset_path);
+    info!("Using debug fixture {}", config.asset_path);
 }
 
 #[cfg(debug_assertions)]
@@ -209,6 +209,9 @@ fn draw_collision_overlay(
             AbilityKind::BlueFireball => Color::srgb(0.24, 0.46, 1.0),
         };
         draw_rect(barrier.bounds, color);
+    }
+    for door in &geometry.doors {
+        draw_rect(door.bounds, Color::srgb(0.62, 0.34, 0.18));
     }
     for (identity, body, transform) in &players {
         let center = transform.translation.truncate();

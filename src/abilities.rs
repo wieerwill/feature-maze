@@ -317,7 +317,12 @@ fn first_projectile_hit(
     character: CharacterKind,
 ) -> Option<ProjectileHit> {
     let mut earliest = None;
-    for (index, solid) in geometry.solids.iter().enumerate() {
+    for (index, solid) in geometry
+        .solids
+        .iter()
+        .chain(geometry.doors.iter().map(|door| &door.bounds))
+        .enumerate()
+    {
         let expanded = WorldRect {
             min: solid.min - half_extents,
             max: solid.max + half_extents,
@@ -503,8 +508,8 @@ mod tests {
         state::{GameFlowPlugin, GameState},
         world::{
             level::{
-                BarrierGeometry, BarrierState, CollisionGeometry, LevelDefinition, TraversalRect,
-                WorldRect,
+                BarrierGeometry, BarrierState, CollisionGeometry, DoorGeometry, LevelDefinition,
+                TraversalRect, WorldRect,
             },
             lifecycle::LevelOwned,
         },
@@ -794,6 +799,7 @@ mod tests {
                 },
             ],
             barriers: vec![],
+            doors: vec![],
             traversals: vec![],
         };
         let mut projectile = Projectile {
@@ -817,6 +823,45 @@ mod tests {
     }
 
     #[test]
+    fn closed_doors_stop_projectiles_and_open_doors_do_not() {
+        let door = DoorGeometry {
+            id: StableObjectId::new(LevelId::new(1), 8),
+            bounds: WorldRect {
+                min: Vec2::new(50.0, -16.0),
+                max: Vec2::new(60.0, 16.0),
+            },
+        };
+        let mut geometry = CollisionGeometry {
+            bounds: None,
+            solids: vec![],
+            barriers: vec![],
+            doors: vec![door],
+            traversals: vec![],
+        };
+        let hit = first_projectile_hit(
+            Vec2::ZERO,
+            Vec2::new(100.0, 0.0),
+            &geometry,
+            Vec2::splat(1.0),
+            CharacterKind::Witch,
+        )
+        .expect("a closed door blocks a projectile");
+        assert_eq!(hit.target, ProjectileHitTarget::Solid(0));
+
+        geometry.doors.clear();
+        assert!(
+            first_projectile_hit(
+                Vec2::ZERO,
+                Vec2::new(100.0, 0.0),
+                &geometry,
+                Vec2::splat(1.0),
+                CharacterKind::Witch,
+            )
+            .is_none()
+        );
+    }
+
+    #[test]
     fn simultaneous_solid_hits_use_geometry_order_for_a_stable_tie() {
         let geometry = CollisionGeometry {
             bounds: None,
@@ -831,6 +876,7 @@ mod tests {
                 },
             ],
             barriers: vec![],
+            doors: vec![],
             traversals: vec![],
         };
 
@@ -1181,6 +1227,7 @@ mod tests {
             }),
             solids: vec![],
             barriers: vec![],
+            doors: vec![],
             traversals: vec![],
         };
         let mut projectile = Projectile {

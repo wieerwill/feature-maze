@@ -5,6 +5,7 @@ pub mod audio;
 pub mod camera;
 pub mod checkpoint;
 pub mod debug;
+pub mod doors;
 pub mod feature_feedback;
 pub mod features;
 pub mod goal;

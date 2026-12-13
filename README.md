@@ -50,12 +50,18 @@ Create these layers in this order. `Ground` and `Decoration` are tile layers. `C
 | `Gameplay` | `Spawn` | Point at a tile center; `character` is the string `witch` or `druid`; exactly one of each per map. |
 | `Gameplay` | `Barrier` | Rectangle; `color` is the string `red` or `blue`. |
 | `Gameplay` | `Destructible` | Rectangle; `color` is the string `red` or `blue`. Paint its visible tiles on `Decoration` within the rectangle. A matching hit hides every decoration tile in that footprint and reveals `Ground`. The rectangle itself is invisible. The stone uses barrier semantics: it blocks players and projectiles, is destroyed by a matching hit, and wrong-color hits follow the provisional reflect rule. |
+| `Gameplay` | `Door` | Exactly one 32x32 rectangle; `color` is `red` or `blue`. Starts closed and blocks players and projectiles. When opened it becomes invisible and passable. |
+| `Gameplay` | `Button` | Exactly one 32x32 rectangle; positive integer `door_id` references a `Door` object ID in this map. Either player can press it within the configured interaction range. Pressing toggles the door, and every button linked to that door shows the same pressed state. |
 | `Gameplay` | `Trap` | Nonzero rectangle; `feature_id` is a nonempty `snake_case` registry key. |
 | `Gameplay` | `Checkpoint` | Nonzero rectangle; `feature_id` is a nonempty `snake_case` registry key. |
 | `Gameplay` | `Respawn` | Point at a tile center; integer `checkpoint_id` references one `Checkpoint` object ID; `character` is `witch` or `druid`. Exactly one of each character per checkpoint. |
 | `Gameplay` | `Goal` | Rectangle large enough for both colliding player bodies. Optional string `destination` names a sibling TMX file such as `level-002.tmx`; both players must overlap the same goal to load it. Omit the property for the final goal. Multiple goals may use different destinations. |
 
 Every object receives its numeric Tiled object ID automatically. IDs must be unique within a map, must not be manually changed or reused, and are paired with `level_id` at runtime. `Trap.feature_id` and `Checkpoint.feature_id` resolve in the deterministic typed feature registry. Its `invert_controls` entry applies the same absolute 180-degree movement transform to both players; `swap_abilities` exchanges their current slots. Each feature definition stores independent optional movement and action replacements for both players plus an optional shared ability exchange; an omitted category preserves its current state. Map property `initial_preset_id` resolves in the same registry. `intro_default` assigns red to Witch and blue to Druid, while `alternate_colors` reverses those slots without changing character identity. Do not put script or behavior text in map properties.
+
+The `door-controls` image-collection tileset provides a red closed door, blue closed door, unpressed button, and pressed button. Add `Door` and `Button` rectangles to the `Gameplay` object layer; each button's `door_id` must match the Tiled object ID of a door in the same map. A door starts closed. Buttons toggle the door on the remappable Interact action, and all linked buttons track whether it is open. See `assets/fixtures/doors.tmx` for a disposable example with two colors and linked buttons.
+
+To edit the fixture, run `nix develop .#assets -c tiled assets/fixtures/doors.tmx`. To play it, run `nix develop -c just door-preview`. Walk against a closed door, then stand by a linked button and press Interact. The door should disappear and allow passage; the linked buttons should show the pressed state. Use another linked button to close it and verify collision returns. Repeat for the other color and press linked buttons simultaneously to confirm one toggle.
 
 Export and author workflow:
 

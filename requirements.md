@@ -100,6 +100,7 @@ Camera reference: for viewport height H, player center y, half-height r and marg
 | L-08 | P0/D | Validate schema, stable IDs, bounds, spawn count, feature references, trigger area and goal capacity; errors identify map and object. | Load malformed fixtures and inspect diagnostics. |
 | L-09 | P0/D | One coordinate conversion boundary from Tiled Y-down to Bevy Y-up; no double conversion. | Compare known fixture object positions and map edges. |
 | L-10 | P0/D | Agent may create tiny disposable integration fixtures and schema documentation. With explicit user authorization, the agent may make minimal gameplay-object edits to existing production maps; it must not generate or replace a production map. | Inspect diffs. |
+| L-11 | P0/C | Authors place red or blue 32x32 `Door` rectangles and linked 32x32 `Button` rectangles on the `Gameplay` layer. Doors start closed, block players and projectiles, and become invisible and passable while open. Either player can interact within range to toggle a button's door; all buttons linked to that door show its current state. `Button.door_id` references a stable `Door` object ID in the same map. | Validate the door and button properties and references; test both players, open and close, both colors, multiple buttons, closed collision, and open passage in the disposable fixture. |
 
 ### Tiled authoring schema v1 (verified with the pinned plugin)
 

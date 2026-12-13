@@ -133,6 +133,9 @@ terrain-tiles-check:
 terrain-preview MAP="fixtures/level-schema.tmx":
     FEATURE_LABYRINTH_LEVEL="{{MAP}}" cargo run
 
+door-preview MAP="fixtures/doors.tmx":
+  FEATURE_LABYRINTH_LEVEL="{{MAP}}" cargo run
+
 ai-chat:
   ./ai/scripts/llama-chat.sh
 

@@ -321,6 +321,7 @@ fn move_axis(
         .solids
         .iter()
         .chain(geometry.barriers.iter().map(|barrier| &barrier.bounds))
+        .chain(geometry.doors.iter().map(|door| &door.bounds))
         .chain(
             geometry
                 .traversals
@@ -369,7 +370,8 @@ mod tests {
             PlayerIdentity, StableObjectId,
         },
         world::level::{
-            BarrierGeometry, CollisionGeometry, LevelDefinition, TraversalRect, WorldRect,
+            BarrierGeometry, CollisionGeometry, DoorGeometry, LevelDefinition, TraversalRect,
+            WorldRect,
         },
     };
 
@@ -470,6 +472,7 @@ mod tests {
                 max: Vec2::new(40.0, 20.0),
             }],
             barriers: vec![],
+            doors: vec![],
             traversals: vec![],
         };
         let half_extents = Vec2::splat(4.0);
@@ -519,6 +522,7 @@ mod tests {
                     max: Vec2::new(40.0, 20.0),
                 },
             }],
+            doors: vec![],
             traversals: vec![],
         };
 
@@ -543,6 +547,42 @@ mod tests {
     }
 
     #[test]
+    fn closed_door_blocks_player_movement_until_its_geometry_is_removed() {
+        let id = StableObjectId::new(LevelId::new(1), 8);
+        let mut geometry = CollisionGeometry {
+            bounds: None,
+            solids: vec![],
+            barriers: vec![],
+            doors: vec![DoorGeometry {
+                id,
+                bounds: WorldRect {
+                    min: Vec2::new(20.0, -20.0),
+                    max: Vec2::new(40.0, 20.0),
+                },
+            }],
+            traversals: vec![],
+        };
+        let blocked = resolve_player_movement(
+            Vec2::ZERO,
+            Vec2::new(100.0, 0.0),
+            CharacterKind::Witch,
+            Vec2::splat(4.0),
+            &geometry,
+        );
+        assert_eq!(blocked, Vec2::new(16.0, 0.0));
+
+        geometry.doors.clear();
+        let opened = resolve_player_movement(
+            Vec2::ZERO,
+            Vec2::new(100.0, 0.0),
+            CharacterKind::Witch,
+            Vec2::splat(4.0),
+            &geometry,
+        );
+        assert_eq!(opened, Vec2::new(100.0, 0.0));
+    }
+
+    #[test]
     fn diagonal_corner_motion_slides_without_entering_solid() {
         let solid = WorldRect {
             min: Vec2::splat(20.0),
@@ -552,6 +592,7 @@ mod tests {
             bounds: None,
             solids: vec![solid],
             barriers: vec![],
+            doors: vec![],
             traversals: vec![],
         };
         let position = resolve_player_movement(
@@ -583,6 +624,7 @@ mod tests {
                 bounds: None,
                 solids: vec![],
                 barriers: vec![],
+                doors: vec![],
                 traversals: vec![TraversalRect {
                     allowed_character,
                     bounds: WorldRect {
@@ -675,6 +717,7 @@ mod tests {
             bounds: None,
             solids: vec![],
             barriers: vec![],
+            doors: vec![],
             traversals: vec![TraversalRect {
                 allowed_character: CharacterKind::Witch,
                 bounds: WorldRect {
@@ -830,6 +873,7 @@ mod tests {
                 max: Vec2::new(-20.0, 100.0),
             }],
             barriers: vec![],
+            doors: vec![],
             traversals: vec![],
         };
         let mut proposals = [

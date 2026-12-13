@@ -57,6 +57,12 @@ pub struct BarrierGeometry {
     pub bounds: WorldRect,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DoorGeometry {
+    pub id: StableObjectId,
+    pub bounds: WorldRect,
+}
+
 #[derive(Component, Clone, Copy, Debug, Eq, PartialEq)]
 pub struct BarrierState {
     pub id: StableObjectId,
@@ -74,6 +80,7 @@ pub struct CollisionGeometry {
     pub bounds: Option<WorldRect>,
     pub solids: Vec<WorldRect>,
     pub barriers: Vec<BarrierGeometry>,
+    pub doors: Vec<DoorGeometry>,
     pub traversals: Vec<TraversalRect>,
 }
 
@@ -103,6 +110,16 @@ pub enum LevelObject {
     Destructible {
         id: StableObjectId,
         color: AbilityKind,
+        bounds: WorldRect,
+    },
+    Door {
+        id: StableObjectId,
+        color: AbilityKind,
+        bounds: WorldRect,
+    },
+    Button {
+        id: StableObjectId,
+        door_id: StableObjectId,
         bounds: WorldRect,
     },
     Trap {
@@ -173,6 +190,17 @@ impl LevelDefinition {
                     _ => None,
                 })
                 .collect(),
+            doors: self
+                .objects
+                .iter()
+                .filter_map(|object| match object {
+                    LevelObject::Door { id, bounds, .. } => Some(DoorGeometry {
+                        id: *id,
+                        bounds: *bounds,
+                    }),
+                    _ => None,
+                })
+                .collect(),
             traversals: self
                 .objects
                 .iter()
@@ -233,6 +261,14 @@ impl LevelDefinition {
         let mut respawns: HashMap<u32, HashSet<CharacterKind>> = HashMap::new();
         let mut duplicate_respawns = HashSet::new();
         let mut checkpoints = HashSet::new();
+        let door_ids: HashSet<_> = self
+            .objects
+            .iter()
+            .filter_map(|object| match object {
+                LevelObject::Door { id, .. } => Some(id.object()),
+                _ => None,
+            })
+            .collect();
         let mut goal_count = 0;
 
         for object in &self.objects {
@@ -266,6 +302,8 @@ impl LevelDefinition {
                 | LevelObject::Traversal { bounds, .. }
                 | LevelObject::Barrier { bounds, .. }
                 | LevelObject::Destructible { bounds, .. }
+                | LevelObject::Door { bounds, .. }
+                | LevelObject::Button { bounds, .. }
                 | LevelObject::Trap { bounds, .. }
                 | LevelObject::Checkpoint { bounds, .. }
                 | LevelObject::Goal { bounds, .. } => {
@@ -312,6 +350,22 @@ impl LevelDefinition {
                             if let Some(destination) = destination {
                                 validate_goal_destination(destination, &context)?;
                             }
+                        }
+                        LevelObject::Door { .. } | LevelObject::Button { .. }
+                            if size != Vec2::splat(32.0) =>
+                        {
+                            return Err(format!(
+                                "{context}: door and button rectangles must be 32 by 32 pixels"
+                            ));
+                        }
+                        LevelObject::Button { door_id, .. }
+                            if door_id.level() != self.id
+                                || !door_ids.contains(&door_id.object()) =>
+                        {
+                            return Err(format!(
+                                "{context}: door_id {} does not reference a Door in this map",
+                                door_id.object()
+                            ));
                         }
                         _ => {}
                     }
@@ -505,7 +559,8 @@ impl LevelDefinition {
                         ("Collision", "Solid") | ("Traversal", "WitchOnly" | "DruidOnly") => &[],
                         ("Gameplay", "Goal") => &["destination"],
                         ("Gameplay", "Spawn") => &["character"],
-                        ("Gameplay", "Barrier" | "Destructible") => &["color"],
+                        ("Gameplay", "Barrier" | "Destructible" | "Door") => &["color"],
+                        ("Gameplay", "Button") => &["door_id"],
                         ("Gameplay", "Trap" | "Checkpoint") => &["feature_id"],
                         ("Gameplay", "Respawn") => &["checkpoint_id", "character"],
                         (layer, class) => {
@@ -552,6 +607,19 @@ impl LevelDefinition {
                     ("Gameplay", "Destructible") => objects.push(LevelObject::Destructible {
                         id,
                         color: ability_property(&object.properties, &context)?,
+                        bounds: rectangle_bounds(map, tiled_position, &object.shape, &context)?,
+                    }),
+                    ("Gameplay", "Door") => objects.push(LevelObject::Door {
+                        id,
+                        color: ability_property(&object.properties, &context)?,
+                        bounds: rectangle_bounds(map, tiled_position, &object.shape, &context)?,
+                    }),
+                    ("Gameplay", "Button") => objects.push(LevelObject::Button {
+                        id,
+                        door_id: StableObjectId::new(
+                            id.level(),
+                            integer_property(&object.properties, "door_id", &context)?,
+                        ),
                         bounds: rectangle_bounds(map, tiled_position, &object.shape, &context)?,
                     }),
                     ("Gameplay", "Trap") => objects.push(LevelObject::Trap {
@@ -615,6 +683,8 @@ impl LevelObject {
             | Self::Traversal { id, .. }
             | Self::Barrier { id, .. }
             | Self::Destructible { id, .. }
+            | Self::Door { id, .. }
+            | Self::Button { id, .. }
             | Self::Trap { id, .. }
             | Self::Checkpoint { id, .. }
             | Self::Respawn { id, .. }
@@ -658,7 +728,7 @@ fn safe_player_position(
         && body.max.y <= map_max.y
         && !objects.iter().any(|object| {
             matches!(object, LevelObject::Solid { bounds, .. } | LevelObject::Barrier { bounds, .. }
-            | LevelObject::Destructible { bounds, .. }
+            | LevelObject::Destructible { bounds, .. } | LevelObject::Door { bounds, .. }
             if body.min.x < bounds.max.x && body.max.x > bounds.min.x
                 && body.min.y < bounds.max.y && body.max.y > bounds.min.y)
         })
@@ -985,6 +1055,65 @@ mod tests {
 
         let registry = LevelRegistry::load([path]).expect("level should enter registry");
         assert!(registry.get(LevelId::new(7)).is_some());
+    }
+
+    #[test]
+    fn door_fixture_parses_both_colors_and_all_linked_buttons() {
+        let level =
+            LevelDefinition::load_validated("assets/fixtures/doors.tmx", &[], &["intro_default"])
+                .expect("door fixture should validate");
+        let colors: Vec<_> = level
+            .objects
+            .iter()
+            .filter_map(|object| match object {
+                LevelObject::Door { id, color, .. } => Some((id.object(), *color)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            colors,
+            [
+                (7, AbilityKind::RedFireball),
+                (8, AbilityKind::BlueFireball)
+            ]
+        );
+        let red_door = StableObjectId::new(level.id, 7);
+        assert_eq!(
+            level
+                .objects
+                .iter()
+                .filter(|object| matches!(object, LevelObject::Button { door_id, .. } if *door_id == red_door))
+                .count(),
+            2
+        );
+        assert_eq!(level.collision_geometry().doors.len(), 2);
+    }
+
+    #[test]
+    fn button_door_reference_must_resolve_to_a_door_in_the_same_map() {
+        let mut level =
+            LevelDefinition::load("assets/fixtures/doors.tmx").expect("door fixture should parse");
+        let LevelObject::Button { door_id, .. } = level
+            .objects
+            .iter_mut()
+            .find(|object| object.id().object() == 9)
+            .unwrap()
+        else {
+            unreachable!();
+        };
+        *door_id = StableObjectId::new(LevelId::new(89), 7);
+
+        let error = level
+            .validate(&[], &["intro_default"])
+            .expect_err("cross-map door references must fail validation");
+        assert!(
+            error.contains("assets/fixtures/doors.tmx object 9"),
+            "{error}"
+        );
+        assert!(
+            error.contains("door_id 7 does not reference a Door in this map"),
+            "{error}"
+        );
     }
 
     #[test]

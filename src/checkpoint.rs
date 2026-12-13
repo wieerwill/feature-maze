@@ -1,13 +1,16 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
-use bevy::prelude::*;
+use bevy::{ecs::system::SystemParam, prelude::*};
 
 use crate::{
+    doors::{RuntimeButton, RuntimeDoor},
     features::{FeatureApplied, PendingFeatureRequests},
     input::{SemanticAction, SemanticActionBuffer},
-    model::{GameTuning, PlayerIdentity, StableObjectId},
+    model::{GameTuning, PlayerId, PlayerIdentity, StableObjectId},
     state::{GameState, GameplaySet},
-    world::level::{FeatureId, LevelDefinition, LevelObject, WorldRect},
+    world::level::{
+        CollisionGeometry, DoorGeometry, FeatureId, LevelDefinition, LevelObject, WorldRect,
+    },
 };
 
 pub const INITIAL_CHECKPOINT_CHARGES: u8 = 3;
@@ -163,26 +166,61 @@ impl Plugin for CheckpointPlugin {
     }
 }
 
-fn interact_with_checkpoints(
-    tuning: Res<GameTuning>,
-    players: Query<(&PlayerIdentity, &Transform)>,
-    checkpoints: Query<&AuthoredCheckpoint>,
-    mut runtime: ResMut<CheckpointRuntime>,
-    mut actions: ResMut<SemanticActionBuffer>,
-    mut requests: ResMut<PendingFeatureRequests>,
-) {
-    let interaction_range = tuning.interaction_range_tiles * tuning.tile_size_world_units;
+type RuntimeDoorSprites<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static mut RuntimeDoor,
+        &'static mut Sprite,
+        &'static mut Visibility,
+    ),
+    (With<RuntimeDoor>, Without<RuntimeButton>),
+>;
+type RuntimeButtonSprites<'w, 's> = Query<
+    'w,
+    's,
+    (&'static mut RuntimeButton, &'static mut Sprite),
+    (With<RuntimeButton>, Without<RuntimeDoor>),
+>;
+
+#[derive(SystemParam)]
+struct InteractionParams<'w, 's> {
+    tuning: Res<'w, GameTuning>,
+    players: Query<'w, 's, (&'static PlayerIdentity, &'static Transform)>,
+    checkpoints: Query<'w, 's, &'static AuthoredCheckpoint>,
+    runtime: ResMut<'w, CheckpointRuntime>,
+    actions: ResMut<'w, SemanticActionBuffer>,
+    requests: ResMut<'w, PendingFeatureRequests>,
+    geometry: ResMut<'w, CollisionGeometry>,
+    doors: RuntimeDoorSprites<'w, 's>,
+    buttons: RuntimeButtonSprites<'w, 's>,
+}
+
+fn interact_with_checkpoints(mut params: InteractionParams) {
+    let interaction_range =
+        params.tuning.interaction_range_tiles * params.tuning.tile_size_world_units;
     let max_distance_squared = interaction_range * interaction_range;
-    for action in actions.take_action(SemanticAction::Interact) {
-        let Some(position) = players.iter().find_map(|(identity, transform)| {
-            (identity.player_id() == action.player).then_some(transform.translation.truncate())
+    let button_data: Vec<_> = params
+        .buttons
+        .iter_mut()
+        .map(|(button, _)| (button.id, button.door_id, button.bounds))
+        .collect();
+    let pending_actions = params.actions.take_action(SemanticAction::Interact);
+    let mut toggled_doors = HashSet::new();
+    for player in PlayerId::ALL {
+        if !pending_actions.iter().any(|action| action.player == player) {
+            continue;
+        }
+        let Some(position) = params.players.iter().find_map(|(identity, transform)| {
+            (identity.player_id() == player).then_some(transform.translation.truncate())
         }) else {
             continue;
         };
-        let mut eligible: Vec<_> = checkpoints
+        let mut eligible: Vec<_> = params
+            .checkpoints
             .iter()
             .filter_map(|checkpoint| {
-                if runtime.activation_state(checkpoint.id)
+                if params.runtime.activation_state(checkpoint.id)
                     != Some(CheckpointActivationState::Available)
                 {
                     return None;
@@ -191,25 +229,88 @@ fn interact_with_checkpoints(
                 (distance_squared <= max_distance_squared).then_some((
                     distance_squared,
                     checkpoint.id,
-                    checkpoint.feature_id.clone(),
+                    InteractionTarget::Checkpoint {
+                        id: checkpoint.id,
+                        feature_id: checkpoint.feature_id.clone(),
+                        bounds: checkpoint.bounds,
+                    },
                 ))
             })
             .collect();
+        eligible.extend(button_data.iter().filter_map(|(id, door_id, bounds)| {
+            let distance_squared = squared_distance_to_bounds(position, *bounds);
+            (distance_squared <= max_distance_squared).then_some((
+                distance_squared,
+                *id,
+                InteractionTarget::Button { door_id: *door_id },
+            ))
+        }));
         eligible.sort_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
-        if let Some((_, id, feature_id)) = eligible.into_iter().next()
-            && runtime.begin_activation(id)
-        {
-            let checkpoint = checkpoints
-                .iter()
-                .find(|checkpoint| checkpoint.id == id)
-                .expect("selected checkpoint is still present");
-            requests.enqueue_at(
+        let Some((_, _, target)) = eligible.into_iter().next() else {
+            continue;
+        };
+        match target {
+            InteractionTarget::Checkpoint {
                 id,
                 feature_id,
-                (checkpoint.bounds.min + checkpoint.bounds.max) / 2.0,
-            );
+                bounds,
+            } if params.runtime.begin_activation(id) => {
+                params
+                    .requests
+                    .enqueue_at(id, feature_id, (bounds.min + bounds.max) / 2.0);
+            }
+            InteractionTarget::Button { door_id } if toggled_doors.insert(door_id) => {
+                let mut changed_door = None;
+                for (mut door, mut sprite, mut visibility) in &mut params.doors {
+                    if door.id != door_id {
+                        continue;
+                    }
+                    door.is_open = !door.is_open;
+                    *visibility = if door.is_open {
+                        Visibility::Hidden
+                    } else {
+                        sprite.image = door.closed_image.clone();
+                        Visibility::Visible
+                    };
+                    changed_door = Some((door.is_open, door.bounds));
+                    break;
+                }
+                let Some((is_open, bounds)) = changed_door else {
+                    continue;
+                };
+                params.geometry.doors.retain(|door| door.id != door_id);
+                if !is_open {
+                    params.geometry.doors.push(DoorGeometry {
+                        id: door_id,
+                        bounds,
+                    });
+                    params.geometry.doors.sort_by_key(|door| door.id);
+                }
+                for (mut button, mut sprite) in &mut params.buttons {
+                    if button.door_id == door_id {
+                        button.is_pressed = is_open;
+                        sprite.image = if is_open {
+                            button.pressed_image.clone()
+                        } else {
+                            button.unpressed_image.clone()
+                        };
+                    }
+                }
+            }
+            InteractionTarget::Checkpoint { .. } | InteractionTarget::Button { .. } => {}
         }
     }
+}
+
+enum InteractionTarget {
+    Checkpoint {
+        id: StableObjectId,
+        feature_id: FeatureId,
+        bounds: WorldRect,
+    },
+    Button {
+        door_id: StableObjectId,
+    },
 }
 
 fn squared_distance_to_bounds(position: Vec2, bounds: WorldRect) -> f32 {
@@ -244,12 +345,13 @@ mod tests {
         SemanticAction, SemanticActionBuffer,
     };
     use crate::{
+        doors::{RuntimeButton, RuntimeDoor},
         model::{
             AbilityKind, AbilitySlot, AbilitySlots, GameTuning, LevelId, PlayerId, PlayerIdentity,
             StableObjectId,
         },
         world::{
-            level::{FeatureId, LevelDefinition, LevelObject, WorldRect},
+            level::{CollisionGeometry, FeatureId, LevelDefinition, LevelObject, WorldRect},
             lifecycle::LevelLifecycleConfig,
         },
     };
@@ -287,6 +389,7 @@ mod tests {
         let mut app = App::new();
         app.insert_resource(LevelLifecycleConfig::default())
             .insert_resource(GameTuning::default())
+            .insert_resource(definition.collision_geometry())
             .insert_resource(runtime)
             .init_resource::<PendingFeatureRequests>()
             .init_resource::<InputMappings>()
@@ -329,6 +432,73 @@ mod tests {
         (app, checkpoints)
     }
 
+    fn door_interaction_test_app() -> App {
+        let definition = LevelDefinition::load_validated(
+            "assets/fixtures/doors.tmx",
+            &["invert_controls", "swap_abilities"],
+            &["intro_default"],
+        )
+        .expect("door fixture should validate");
+        let mut runtime = CheckpointRuntime::default();
+        runtime.reset(&definition);
+        let mut image_assets = Assets::<Image>::default();
+        let closed_door_image = image_assets.add(Image::default());
+        let button_unpressed_image = image_assets.add(Image::default());
+        let button_pressed_image = image_assets.add(Image::default());
+        let mut app = App::new();
+        app.insert_resource(GameTuning::default())
+            .insert_resource(image_assets)
+            .insert_resource(runtime)
+            .insert_resource(definition.collision_geometry())
+            .init_resource::<PendingFeatureRequests>()
+            .init_resource::<InputMappings>()
+            .init_resource::<SemanticActionBuffer>()
+            .add_systems(Update, interact_with_checkpoints);
+        for object in &definition.objects {
+            match object {
+                LevelObject::Door { id, bounds, .. } => {
+                    let center = (bounds.min + bounds.max) / 2.0;
+                    app.world_mut().spawn((
+                        RuntimeDoor {
+                            id: *id,
+                            bounds: *bounds,
+                            is_open: false,
+                            closed_image: closed_door_image.clone(),
+                        },
+                        Sprite::from_image(closed_door_image.clone()),
+                        Transform::from_translation(center.extend(1.0)),
+                        Visibility::Visible,
+                    ));
+                }
+                LevelObject::Button {
+                    id,
+                    door_id,
+                    bounds,
+                } => {
+                    let center = (bounds.min + bounds.max) / 2.0;
+                    app.world_mut().spawn((
+                        RuntimeButton {
+                            id: *id,
+                            door_id: *door_id,
+                            bounds: *bounds,
+                            is_pressed: false,
+                            unpressed_image: button_unpressed_image.clone(),
+                            pressed_image: button_pressed_image.clone(),
+                        },
+                        Sprite::from_image(button_unpressed_image.clone()),
+                        Transform::from_translation(center.extend(1.0)),
+                    ));
+                }
+                _ => {}
+            }
+        }
+        for player in PlayerId::ALL {
+            app.world_mut()
+                .spawn((PlayerIdentity::for_player(player), Transform::default()));
+        }
+        app
+    }
+
     fn player_entity(app: &mut App, player: PlayerId) -> Entity {
         let world = app.world_mut();
         world
@@ -336,6 +506,35 @@ mod tests {
             .iter(world)
             .find_map(|(entity, identity)| (identity.player_id() == player).then_some(entity))
             .expect("player should be spawned")
+    }
+
+    fn door_entity(app: &mut App, id: StableObjectId) -> Entity {
+        let world = app.world_mut();
+        world
+            .query::<(Entity, &RuntimeDoor)>()
+            .iter(world)
+            .find_map(|(entity, door)| (door.id == id).then_some(entity))
+            .expect("door should be spawned")
+    }
+
+    fn button_entities(app: &mut App, door_id: StableObjectId) -> Vec<Entity> {
+        let world = app.world_mut();
+        world
+            .query::<(Entity, &RuntimeButton)>()
+            .iter(world)
+            .filter_map(|(entity, button)| (button.door_id == door_id).then_some(entity))
+            .collect()
+    }
+
+    fn button_center(app: &mut App, id: StableObjectId) -> Vec2 {
+        let world = app.world_mut();
+        let entity = world
+            .query::<(Entity, &RuntimeButton)>()
+            .iter(world)
+            .find_map(|(entity, button)| (button.id == id).then_some(entity))
+            .expect("button should be spawned");
+        let button = world.get::<RuntimeButton>(entity).unwrap();
+        (button.bounds.min + button.bounds.max) / 2.0
     }
 
     fn set_player_position(app: &mut App, player: PlayerId, position: Vec2) {
@@ -605,5 +804,64 @@ mod tests {
             runtime.activation_state(first),
             Some(CheckpointActivationState::Available)
         );
+    }
+
+    #[test]
+    fn either_player_toggles_a_door_once_and_syncs_all_linked_buttons() {
+        let mut app = door_interaction_test_app();
+        let red_door = StableObjectId::new(LevelId::new(88), 7);
+        let red_buttons = button_entities(&mut app, red_door);
+        assert_eq!(red_buttons.len(), 2);
+        let first_button = StableObjectId::new(LevelId::new(88), 9);
+        let position = button_center(&mut app, first_button);
+        set_player_position(&mut app, PlayerId::One, position);
+        set_player_position(&mut app, PlayerId::Two, position);
+        push_mapped_action(&mut app, PlayerId::One, SemanticAction::Interact);
+        push_mapped_action(&mut app, PlayerId::Two, SemanticAction::Interact);
+
+        app.update();
+
+        let door = door_entity(&mut app, red_door);
+        assert!(app.world().get::<RuntimeDoor>(door).unwrap().is_open);
+        assert_eq!(
+            *app.world().get::<Visibility>(door).unwrap(),
+            Visibility::Hidden
+        );
+        assert!(
+            !app.world()
+                .resource::<CollisionGeometry>()
+                .doors
+                .iter()
+                .any(|door| door.id == red_door)
+        );
+        assert!(red_buttons.iter().all(|entity| {
+            let button = app.world().get::<RuntimeButton>(*entity).unwrap();
+            let sprite = app.world().get::<Sprite>(*entity).unwrap();
+            button.is_pressed && sprite.image.id() == button.pressed_image.id()
+        }));
+
+        let second_button = StableObjectId::new(LevelId::new(88), 10);
+        let position = button_center(&mut app, second_button);
+        set_player_position(&mut app, PlayerId::Two, position);
+        push_mapped_action(&mut app, PlayerId::Two, SemanticAction::Interact);
+        app.update();
+
+        assert!(!app.world().get::<RuntimeDoor>(door).unwrap().is_open);
+        assert_eq!(
+            *app.world().get::<Visibility>(door).unwrap(),
+            Visibility::Visible
+        );
+        assert!(
+            app.world()
+                .resource::<CollisionGeometry>()
+                .doors
+                .iter()
+                .any(|door| door.id == red_door)
+        );
+        assert!(red_buttons.iter().all(|entity| {
+            let button = app.world().get::<RuntimeButton>(*entity).unwrap();
+            let sprite = app.world().get::<Sprite>(*entity).unwrap();
+            !button.is_pressed && sprite.image.id() == button.unpressed_image.id()
+        }));
     }
 }
