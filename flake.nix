@@ -66,6 +66,23 @@
               meta.platforms = pkgs.lib.platforms.darwin;
             };
 
+        wasmBindgenCliVersion = "0.2.130";
+        wasmBindgenCliSource = pkgs.fetchCrate {
+          pname = "wasm-bindgen-cli";
+          version = wasmBindgenCliVersion;
+          sha256 = "sha256-9Og1O/6/VC3sc5hBjoIWBErmLW2UHGMsTQO+6+m/dng=";
+        };
+        wasmBindgenCliCargoDeps = pkgs.rustPlatform.fetchCargoVendor {
+          name = "wasm-bindgen-cli-${wasmBindgenCliVersion}";
+          src = wasmBindgenCliSource;
+          hash = "sha256-j81sUf1m5yXU4FJfGj7GV+hdqVCV8mRmNb0QIsMCjqw=";
+        };
+        wasmBindgenCli = (pkgs.callPackage "${pkgs.path}/pkgs/build-support/wasm-bindgen-cli" { }) {
+          version = wasmBindgenCliVersion;
+          src = wasmBindgenCliSource;
+          cargoDeps = wasmBindgenCliCargoDeps;
+        };
+
         linuxLibs = lib.optionals pkgs.stdenv.hostPlatform.isLinux (
           with pkgs;
           [
@@ -90,6 +107,10 @@
           just
           tiledPackage
           backlogPackage
+          wasmBindgenCli
+          zip
+          unzip
+          python3
           neovim
           bacon
           cargo-watch

@@ -1,0 +1,20 @@
+Third-party assets included in this release
+
+Kenney Sokoban tileset
+The 32-pixel tilesheet is a nearest-neighbor derivative of Kenney's Sokoban
+tilesheet. It is CC0. The copied license is in assets/tilesets/LICENSE-CC0.txt.
+
+Ground textures
+The terrain textures are from Free Game Assets' Painterly Fantasy Textures
+catalog, which labels the collection CC0:
+https://www.freegameassets.com/painterly-fantasy-textures
+
+Background music
+"Forest Frolic Loop" is from Free Game Assets' CC0 music catalog. The release
+uses the OGG copy at assets/audio/forest_frolic_loop.ogg:
+https://www.freegameassets.com/music
+
+Project-provided artwork
+The ancient courtyard atlas and player character atlas were supplied to the
+project. No separate attribution or license notice for these images was present
+in the repository.

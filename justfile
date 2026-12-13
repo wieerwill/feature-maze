@@ -23,7 +23,25 @@ lint:
   cargo clippy --workspace --all-targets --all-features -- -D warnings
 
 release:
-  cargo run --release --no-default-features
+  @./scripts/build-wasm-release.sh
+
+release-native:
+  cargo build --release --no-default-features --locked
+
+release-preview:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    archive="dist/itchio-release.zip"
+    preview_dir="target/itchio-preview"
+    if [[ ! -f "$archive" ]]; then
+      echo "Run just release before previewing the browser build." >&2
+      exit 1
+    fi
+    rm -rf "$preview_dir"
+    mkdir -p "$preview_dir"
+    unzip -q "$archive" -d "$preview_dir"
+    echo "Serving packaged release at http://127.0.0.1:8001"
+    exec python3 -m http.server 8001 --bind 127.0.0.1 --directory "$preview_dir"
 
 context:
   ./ai/scripts/build-context.sh

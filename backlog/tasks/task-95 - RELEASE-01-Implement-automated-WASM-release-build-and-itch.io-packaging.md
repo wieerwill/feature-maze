@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2026-12-13T11:12:54Z'
-updated_date: '2026-12-13T14:24:34Z'
+updated_date: '2026-12-13T15:44:03Z'
 labels:
   - release
   - wasm
@@ -17,6 +17,21 @@ labels:
 dependencies: []
 references:
   - https://itch.io/docs/creators/html5
+modified_files:
+  - .gitignore
+  - README.md
+  - requirements.md
+  - flake.nix
+  - justfile
+  - index.html
+  - ASSET-CREDITS.txt
+  - scripts/build-wasm-release.sh
+  - scripts/validate-itchio-release.py
+  - src/main.rs
+  - src/input/lobby.rs
+  - src/world/level.rs
+  - src/world/lifecycle.rs
+  - src/world/terrain.rs
 priority: high
 ordinal: 94000
 ---
@@ -29,44 +44,44 @@ Implement a reproducible single-command release pipeline that compiles the compl
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A single just release command builds and packages the complete browser game.
-- [ ] #2 The release pipeline runs entirely within the existing Nix development environment.
-- [ ] #3 All required build dependencies and the WASM compilation target are provided through Nix.
-- [ ] #4 The existing native development workflow remains functional.
-- [ ] #5 The game compiles successfully for wasm32-unknown-unknown in release mode.
-- [ ] #6 JavaScript bindings and WebAssembly runtime files are generated automatically.
-- [ ] #7 The release pipeline produces dist/itchio-release.zip without manual file copying or packaging.
-- [ ] #8 The ZIP archive contains index.html directly at its root.
-- [ ] #9 The ZIP archive contains all required HTML, JavaScript, WASM and runtime asset files.
-- [ ] #10 All production maps, tilesets, terrain textures and transitively referenced assets are included.
-- [ ] #11 All required fonts, audio, shaders, sprites and runtime configuration files are included.
-- [ ] #12 Required third-party licenses and attribution files are included.
-- [ ] #13 The release contains no unnecessary source code, development tooling, Git metadata or test fixtures.
-- [ ] #14 All runtime resource paths are relative, case-correct and independent of the development machine.
-- [ ] #15 The game requires no external CDN, API, backend service or separately hosted assets.
-- [ ] #16 The game works when hosted under a nested URL path.
-- [ ] #17 The game works inside an iframe without requiring unsupported hosting configuration.
+- [x] #1 A single just release command builds and packages the complete browser game.
+- [x] #2 The release pipeline runs entirely within the existing Nix development environment.
+- [x] #3 All required build dependencies and the WASM compilation target are provided through Nix.
+- [x] #4 The existing native development workflow remains functional.
+- [x] #5 The game compiles successfully for wasm32-unknown-unknown in release mode.
+- [x] #6 JavaScript bindings and WebAssembly runtime files are generated automatically.
+- [x] #7 The release pipeline produces dist/itchio-release.zip without manual file copying or packaging.
+- [x] #8 The ZIP archive contains index.html directly at its root.
+- [x] #9 The ZIP archive contains all required HTML, JavaScript, WASM and runtime asset files.
+- [x] #10 All production maps, tilesets, terrain textures and transitively referenced assets are included.
+- [x] #11 All required fonts, audio, shaders, sprites and runtime configuration files are included.
+- [x] #12 Required third-party licenses and attribution files are included.
+- [x] #13 The release contains no unnecessary source code, development tooling, Git metadata or test fixtures.
+- [x] #14 All runtime resource paths are relative, case-correct and independent of the development machine.
+- [x] #15 The game requires no external CDN, API, backend service or separately hosted assets.
+- [x] #16 The game works when hosted under a nested URL path.
+- [x] #17 The game works inside an iframe without requiring unsupported hosting configuration.
 - [ ] #18 The game canvas scales correctly within the itch.io viewport and fullscreen mode.
-- [ ] #19 Browser loading and initialization failures produce understandable error messages.
-- [ ] #20 The complete release archive satisfies the current official itch.io HTML5 ZIP requirements.
-- [ ] #21 Archive validation automatically detects missing required files and packaging errors.
-- [ ] #22 A failed release build returns a non-zero exit status and does not expose a stale release archive.
-- [ ] #23 Repeated release builds do not include stale files from previous builds.
-- [ ] #24 A just release-preview command serves the packaged game locally.
-- [ ] #25 The extracted ZIP runs independently from the source repository when served over HTTP.
-- [ ] #26 Browser developer tools report no unresolved asset-loading errors or uncaught initialization exceptions.
+- [x] #19 Browser loading and initialization failures produce understandable error messages.
+- [x] #20 The complete release archive satisfies the current official itch.io HTML5 ZIP requirements.
+- [x] #21 Archive validation automatically detects missing required files and packaging errors.
+- [x] #22 A failed release build returns a non-zero exit status and does not expose a stale release archive.
+- [x] #23 Repeated release builds do not include stale files from previous builds.
+- [x] #24 A just release-preview command serves the packaged game locally.
+- [x] #25 The extracted ZIP runs independently from the source repository when served over HTTP.
+- [x] #26 Browser developer tools report no unresolved asset-loading errors or uncaught initialization exceptions.
 - [ ] #27 Textured terrain, shaders and all production levels render correctly in the browser.
 - [ ] #28 Two-player keyboard controls and supported gamepad configurations work in the browser.
 - [ ] #29 Core gameplay mechanics, ability swapping, level progression and restart behavior remain functional.
 - [ ] #30 Every production level can be completed using the packaged browser release.
 - [ ] #31 The release is tested successfully in Chromium and Firefox.
-- [ ] #32 Safari compatibility is tested where available or explicitly documented as unverified.
-- [ ] #33 Archive size, extracted size, file count and final output path are reported after each successful release.
+- [x] #32 Safari compatibility is tested where available or explicitly documented as unverified.
+- [x] #33 Archive size, extracted size, file count and final output path are reported after each successful release.
 - [ ] #34 The actual ZIP archive is successfully uploaded to an itch.io draft or restricted project page and verified through browser gameplay.
-- [ ] #35 README.md documents the complete build, preview, packaging and upload workflow.
-- [ ] #36 requirements.md identifies WASM and itch.io distribution as mandatory release requirements.
-- [ ] #37 All required formatting, compilation, linting and automated tests pass.
-- [ ] #38 Actual build results, browser test results, archive validation and remaining limitations are recorded in Backlog.md.
+- [x] #35 README.md documents the complete build, preview, packaging and upload workflow.
+- [x] #36 requirements.md identifies WASM and itch.io distribution as mandatory release requirements.
+- [x] #37 All required formatting, compilation, linting and automated tests pass.
+- [x] #38 Actual build results, browser test results, archive validation and remaining limitations are recorded in Backlog.md.
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -123,3 +138,16 @@ Implement a reproducible single-command release pipeline that compiles the compl
 48. Add clean staging and archive validation, a root-level HTML entrypoint, and local preview recipe; include runtime assets and licenses while excluding fixtures and editor previews.
 49. Update README and requirements for mandatory WASM/itch.io delivery, then run available native and browser release checks and record limits via the Backlog CLI.
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Implementation and verification update (2026-12-13):
+
+- Nix release command passed. Final ZIP: 38,577,178 bytes; extracted size: 125,495,347 bytes; 33 files.
+- Formatting, cargo check, strict Clippy, and all 207 workspace tests passed. The native release build also passed.
+- Extracted ZIP loaded in Chromium with WebGL enabled at the root URL, a nested URL, and in an iframe. Two-keyboard mode entered gameplay; WASD and arrow input moved their players. The lobby prompt now despawns when gameplay starts.
+- Fresh Chromium developer tools reported no HTTP errors, asset load failures, console errors, or uncaught exceptions on the final root page. A simulated missing JavaScript module displayed an actionable alert; the archive validator rejected a package missing the required JavaScript file.
+- A controlled Cargo failure returned non-zero and removed the stale ZIP. The final successful release build recreated and validated the archive.
+- Firefox is not installed. Safari remains unverified because Safari remote automation is disabled. A full browser playthrough of every level, browser gamepad testing, and the itch.io upload remain incomplete; keep the task In Progress for manual release review.
+<!-- SECTION:NOTES:END -->

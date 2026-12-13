@@ -430,7 +430,7 @@ impl LevelDefinition {
         Ok(())
     }
 
-    fn from_tiled_map(map: &tiled::Map) -> Result<Self, String> {
+    pub fn from_tiled_map(map: &tiled::Map) -> Result<Self, String> {
         if map.orientation != Orientation::Orthogonal {
             return Err(format!(
                 "{}: expected an orthogonal map",

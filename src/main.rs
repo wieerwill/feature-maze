@@ -19,15 +19,31 @@ pub mod ui;
 pub mod world;
 
 fn main() {
+    let asset_plugin = if cfg!(target_arch = "wasm32") {
+        bevy::asset::AssetPlugin {
+            meta_check: bevy::asset::AssetMetaCheck::Never,
+            ..default()
+        }
+    } else {
+        default()
+    };
+
     App::new()
         .add_plugins(
             DefaultPlugins
+                .set(asset_plugin)
                 .set(ImagePlugin::default_nearest())
                 .set(WindowPlugin {
                     primary_window: Some(Window {
                         title: "Feature Labyrinth - Tiled Fixture".into(),
                         resolution: (1280, 720).into(),
-                        mode: camera::initial_window_mode(),
+                        mode: if cfg!(target_arch = "wasm32") {
+                            bevy::window::WindowMode::Windowed
+                        } else {
+                            camera::initial_window_mode()
+                        },
+                        canvas: cfg!(target_arch = "wasm32").then(|| "#game-canvas".to_owned()),
+                        fit_canvas_to_parent: cfg!(target_arch = "wasm32"),
                         ..default()
                     }),
                     ..default()

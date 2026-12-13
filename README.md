@@ -190,6 +190,31 @@ Build the release binary without the development dynamic-linking feature:
 cargo build --release --no-default-features --locked
 ```
 
+## WASM browser release
+
+The release target is a self-contained WebAssembly build for itch.io's HTML5 player. The Nix shell provides the WASM target, matching `wasm-bindgen` CLI, ZIP tools and Python validator. From the repository root:
+
+```bash
+nix develop
+just release
+```
+
+This builds the game, packages its production maps and referenced assets, checks the archive, and writes `dist/itchio-release.zip` with `index.html` at the archive root. The build removes an older archive first, so a failed run cannot leave a stale release looking successful. Asset credits and the copied Kenney CC0 license are included.
+
+Preview the exact packaged ZIP over HTTP:
+
+```bash
+just release-preview
+```
+
+Open `http://127.0.0.1:8001` and stop the server with Ctrl-C. Opening `index.html` directly with `file://` is unsupported. You can also run either recipe without entering the shell first using `nix develop -c just release` or `nix develop -c just release-preview`.
+
+Upload `dist/itchio-release.zip` to an itch.io project configured as an HTML game. The game canvas fills the embed viewport and keeps its 16:9 camera framing; use itch.io's fullscreen control. To check a release, try it under a nested URL and in an iframe, inspect the browser console and network panel, then play through each numbered production level with two keyboard players. The packaged WASM uses the same gameplay code and controls as the native build.
+
+Release verification on 2026-12-13: the archive built and validated, then loaded in Chromium with WebGL enabled at the root URL, a nested URL and an iframe. Two-keyboard mode entered gameplay. Firefox was not installed, Safari was not verified, and a complete level playthrough and itch.io upload remain unverified.
+
+`just release-native` builds the native release binary. `cargo run` remains the native development workflow.
+
 ## Task Tracking
 
 The Nix shell includes Backlog.md. In a clone, set the project name once:

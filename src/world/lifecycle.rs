@@ -155,44 +155,47 @@ fn begin_level_load(
     asset_server: Res<AssetServer>,
     config: Res<LevelLifecycleConfig>,
     mut lifecycle: ResMut<LevelLifecycle>,
-    mut checkpoints: ResMut<CheckpointRuntime>,
     mut geometry: ResMut<CollisionGeometry>,
-    mut next_state: ResMut<NextState<GameState>>,
 ) {
     despawn_level_entities(&mut commands);
     lifecycle.error = None;
     lifecycle.terrain_blend_field = None;
+    lifecycle.definition = None;
     *geometry = CollisionGeometry::default();
-    let definition = match load_validated_level(&config) {
-        Ok(definition) => definition,
-        Err(error) => {
-            fail_load(&mut lifecycle, &mut next_state, error);
-            return;
-        }
-    };
-
     let handle = asset_server.load(config.asset_path.clone());
-    checkpoints.reset(&definition);
     commands.spawn((
         LevelOwned,
         Name::new("Active Tiled level"),
         TiledMap(handle.clone()),
         TilemapAnchor::Center,
     ));
-    lifecycle.definition = Some(definition);
     lifecycle.handle = Some(handle);
     lifecycle.status = LevelLoadStatus::WaitingForAssets;
 }
 
+#[cfg(test)]
 fn load_validated_level(config: &LevelLifecycleConfig) -> Result<LevelDefinition, String> {
     let features: Vec<_> = config.feature_registry.feature_ids().collect();
     let presets: Vec<_> = config.feature_registry.preset_ids().collect();
     LevelDefinition::load_validated(&config.definition_path, &features, &presets)
 }
 
+fn validate_loaded_level(
+    config: &LevelLifecycleConfig,
+    map: &bevy_ecs_tiled::tiled::Map,
+) -> Result<LevelDefinition, String> {
+    let features: Vec<_> = config.feature_registry.feature_ids().collect();
+    let presets: Vec<_> = config.feature_registry.preset_ids().collect();
+    let definition = LevelDefinition::from_tiled_map(map)?;
+    definition.validate(&features, &presets)?;
+    Ok(definition)
+}
+
 fn finish_level_load(
     mut commands: Commands,
     asset_server: Res<AssetServer>,
+    map_assets: Res<Assets<TiledMapAsset>>,
+    mut checkpoints: ResMut<CheckpointRuntime>,
     mut params: LevelLoadParams,
 ) {
     if params.lifecycle.status != LevelLoadStatus::WaitingForAssets {
@@ -208,11 +211,24 @@ fn finish_level_load(
             fail_load(&mut params.lifecycle, &mut params.next_state, error);
         }
         RecursiveDependencyLoadState::Loaded => {
-            let definition = params
-                .lifecycle
-                .definition
-                .as_ref()
-                .expect("loading has a definition");
+            if params.lifecycle.definition.is_none() {
+                let Some(map_asset) = map_assets.get(handle) else {
+                    return;
+                };
+                let definition = match validate_loaded_level(&params.config, &map_asset.map) {
+                    Ok(definition) => definition,
+                    Err(error) => {
+                        despawn_level_entities(&mut commands);
+                        fail_load(&mut params.lifecycle, &mut params.next_state, error);
+                        return;
+                    }
+                };
+                checkpoints.reset(&definition);
+                params.lifecycle.definition = Some(definition);
+            }
+            let Some(definition) = params.lifecycle.definition.as_ref() else {
+                return;
+            };
             if !definition.ground_terrain.is_empty() && !params.terrain_texture_array.is_resolved()
             {
                 return;
@@ -597,13 +613,14 @@ mod tests {
         state::app::StatesPlugin,
         time::{Real, Virtual},
     };
+    use bevy_ecs_tiled::tiled::Loader;
 
     use super::{
         AuthoredCheckpoint, AuthoredLevelObject, DEFAULT_LEVEL_ASSET_PATH,
         DEFAULT_LEVEL_DEFINITION_PATH, LevelLifecycle, LevelLifecycleConfig, LevelLoadStatus,
         LevelOwned, PLAYER_SPRITE_COLUMNS, PlayerFacing, PlayerIdentity, PlayerSpawnId,
         despawn_level_entities, fail_load, load_validated_level, reset_config_to_first_level,
-        spawn_level_objects, unload_level,
+        spawn_level_objects, unload_level, validate_loaded_level,
     };
     use crate::{
         abilities::{AbilityPlugin, AbilityResources, Projectile},
@@ -917,6 +934,19 @@ mod tests {
         let config = app.world().resource::<LevelLifecycleConfig>();
         assert_eq!(config.definition_path, DEFAULT_LEVEL_DEFINITION_PATH);
         assert_eq!(config.asset_path, DEFAULT_LEVEL_ASSET_PATH);
+    }
+
+    #[test]
+    fn loaded_tiled_map_definition_validates_for_browser_runtime() {
+        let config = LevelLifecycleConfig::default();
+        let map = Loader::new()
+            .load_tmx_map(config.definition_path.as_str())
+            .expect("the default Tiled map should load");
+        let definition = validate_loaded_level(&config, &map)
+            .expect("the Bevy-loaded map definition should validate");
+
+        assert_eq!(definition.id.get(), 8);
+        assert_eq!(definition.size_tiles, UVec2::new(32, 40));
     }
 
     #[test]

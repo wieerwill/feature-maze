@@ -431,7 +431,7 @@ impl TerrainTextureRegistry {
         };
 
         let requested_path = asset_root.join(&definition.asset_path);
-        if requested_path.is_file() {
+        if asset_path_available_on_host(&requested_path) {
             return TerrainResolution {
                 terrain: requested,
                 definition,
@@ -476,7 +476,7 @@ impl TerrainTextureRegistry {
                     terrain.as_str(),
                     definition.asset_path
                 ));
-            } else if !asset_root.join(path).is_file() {
+            } else if !asset_path_available_on_host(&asset_root.join(path)) {
                 diagnostics.push(format!(
                     "texture for visual terrain '{}' was not found at '{}'; restore the file or correct the registry path",
                     terrain.as_str(),
@@ -532,7 +532,7 @@ impl TerrainTextureRegistry {
         } else {
             let fallback = self.entries.get(&self.fallback).unwrap();
             let fallback_path = asset_root.join(&fallback.asset_path);
-            if !fallback_path.is_file() {
+            if !asset_path_available_on_host(&fallback_path) {
                 diagnostics.push(format!(
                     "fallback texture for visual terrain '{}' is missing at '{}'; restore the file before rendering terrain",
                     self.fallback.as_str(),
@@ -560,13 +560,25 @@ fn definition(
 }
 
 fn missing_fallback_suffix(path: &Path) -> String {
-    if path.is_file() {
+    if asset_path_available_on_host(path) {
         String::new()
     } else {
         format!(
             " The fallback texture is also missing at '{}'; restore it before terrain rendering.",
             path.display()
         )
+    }
+}
+
+fn asset_path_available_on_host(path: &Path) -> bool {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = path;
+        true
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        path.is_file()
     }
 }
 

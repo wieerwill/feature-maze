@@ -102,6 +102,7 @@ pub(super) struct LobbyStatusText;
 
 pub(super) fn spawn_lobby_status(mut commands: Commands) {
     commands.spawn((
+        DespawnOnExit(GameState::Lobby),
         LobbyStatusText,
         Text::new("Select a mode: 1 two gamepads, 2 gamepad + keyboard, 3 two keyboards"),
         Node {

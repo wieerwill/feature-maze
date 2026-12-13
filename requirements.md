@@ -153,9 +153,10 @@ Checkpoint activation is MVP; death, snapshot restore and degradation are post-M
 | E-08 | P0/C | Use Backlog.md CLI for all tracked records; run `backlog agent-instructions` before tracked work; no direct edits under backlog/. | Inspect task history and acceptance criteria. |
 | E-09 | P0/C | After Rust edits run `cargo fmt --all`, `cargo check`, `cargo clippy --workspace --all-targets --all-features -- -D warnings` in order. Quote exact failures. | Record actual outputs. |
 | E-10 | P0/D | Add unit/regression tests, run `cargo test`, locked release build `cargo build --release --no-default-features --locked`, refresh `just context`. | Record results; do not claim unrun checks pass. |
-| E-11 | P0/D | Native desktop first; WASM later if required by submission. Test browser gamepad, fullscreen gesture and asset loading before claiming support. | Actual target-machine/browser smoke test. |
+| E-11 | P0/D | Native desktop remains a supported development target. Browser input, fullscreen gesture, audio and asset loading require real browser checks before support is claimed. | Actual target-machine/browser smoke test. |
 | E-12 | P0/D | Development-only debug controls reuse production feature/reset APIs; no release cheats. | Test debug build and release behavior. |
 | E-13 | P0/C | Preserve existing `justfile`, OpenCode config, docs/ai references, optional Caveman/Ponytail/pixel-art skills, generated ignored AI context, optional host Llama scripts, assets shell and VS Code tasks. | Compare template files; run context generator. |
+| E-14 | P0/D | WASM browser distribution as a self-contained HTML5 ZIP for itch.io is mandatory for release. Keep native desktop builds available. | Run `just release`; validate the archive and play the packaged build in supported browsers. |
 
 ## 11. Verification gates and traceability
 
@@ -166,7 +167,7 @@ Checkpoint activation is MVP; death, snapshot restore and degradation are post-M
 | M2 — feature loop | I-09–I-10, A-01–A-09, F-01–F-12, L-06, S-01–S-02, S-08, U-01–U-04, E-05–E-06, E-12 | Unit tests and fixture run with swap, traps, mana, barriers, checkpoint, goal and reset. |
 | M3 — MVP | G-01–G-06, G-08, F-13, L-02–L-05, all applicable P0, E-10–E-11 | Human-authored level completed by two humans without debug; no known softlocks; hardware and build evidence; human sign-off. |
 | M4 — post-MVP | G-07, S-03–S-07, U-05–U-08 | Restore/death/progression tests, approved scoring policy. |
-| M5 — delivery | Approved presentation and platform scope | Release smoke test, credits, packaging and final playtest. |
+| M5 — WASM/itch.io delivery | E-14 and approved presentation scope | Browser release smoke test, credits, packaging, hosted draft verification and final playtest. |
 
 ### Acceptance checklist (initially unverified)
 
@@ -201,7 +202,7 @@ Do not treat these as additional confirmed requirements. They are nonblocking un
 | Presets | Exact per-level mappings, abilities and feature combinations authored by team. |
 | Highscore | Metric, ties, persistence, rank eligibility undecided. |
 | Presentation | Final art, animation, audio, hazards/enemies and additional abilities deferred; countdown only with separate approval. |
-| Platform | Native first proposed; final submission platform and WASM requirement not confirmed. |
+| Platform | Native desktop remains supported; WASM browser distribution and a self-contained itch.io HTML5 ZIP are mandatory release targets. |
 | Dependencies | Actual flake, Cargo manifests and pinned upstream compatibility require repository verification. |
 | Production map | Human-owned; actual layout and solvability not yet verified. |
 
