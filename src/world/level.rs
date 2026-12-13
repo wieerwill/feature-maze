@@ -135,6 +135,8 @@ pub struct LevelDefinition {
     pub size_tiles: UVec2,
     pub tile_size_pixels: UVec2,
     pub initial_preset: PresetId,
+    /// Whole seconds allowed per attempt; `None` means the level is untimed.
+    pub time_limit_seconds: Option<u32>,
     pub ground_terrain: Vec<GroundTerrain>,
     pub objects: Vec<LevelObject>,
 }
@@ -399,11 +401,9 @@ impl LevelDefinition {
                 map.source.display()
             ));
         }
-        if let Some(name) = map
-            .properties
-            .keys()
-            .find(|name| !["level_id", "initial_preset_id"].contains(&name.as_str()))
-        {
+        if let Some(name) = map.properties.keys().find(|name| {
+            !["level_id", "initial_preset_id", "time_limit_seconds"].contains(&name.as_str())
+        }) {
             return Err(format!(
                 "{}: unknown map property '{name}'",
                 map.source.display()
@@ -425,6 +425,16 @@ impl LevelDefinition {
             &map.source.display().to_string(),
         )
         .map(PresetId)?;
+        let time_limit_seconds = match map.properties.get("time_limit_seconds") {
+            None => None,
+            Some(PropertyValue::IntValue(seconds)) if *seconds > 0 => Some(*seconds as u32),
+            Some(_) => {
+                return Err(format!(
+                    "{}: time_limit_seconds must be a positive integer",
+                    map.source.display()
+                ));
+            }
+        };
 
         let mut objects = Vec::new();
         let mut ground_terrain = Vec::new();
@@ -601,6 +611,7 @@ impl LevelDefinition {
             size_tiles: UVec2::new(map.width, map.height),
             tile_size_pixels: UVec2::new(map.tile_width, map.tile_height),
             initial_preset,
+            time_limit_seconds,
             ground_terrain,
             objects,
         })
@@ -935,6 +946,7 @@ mod tests {
         assert_eq!(level.id, LevelId::new(7));
         assert_eq!(level.size_tiles, bevy::prelude::UVec2::new(32, 18));
         assert_eq!(level.initial_preset.as_str(), "intro_default");
+        assert_eq!(level.time_limit_seconds, Some(90));
         let expected_terrain: Vec<_> = TerrainId::ALL
             .into_iter()
             .enumerate()
@@ -1415,5 +1427,25 @@ mod tests {
         )
         .expect_err("missing external tileset must fail to load");
         assert!(error.contains("missing-asset.tmx"), "{error}");
+    }
+
+    #[test]
+    fn production_maps_declare_a_time_limit_and_bad_values_are_rejected() {
+        for path in [
+            "assets/levels/level-001.tmx",
+            "assets/levels/level-002.tmx",
+            "assets/levels/level-003.tmx",
+            "assets/levels/level-004.tmx",
+        ] {
+            let level = LevelDefinition::load(path).unwrap_or_else(|error| panic!("{error}"));
+            assert!(level.time_limit_seconds.is_some(), "{path}");
+        }
+
+        let path = "assets/fixtures/invalid/invalid-time-limit.tmx";
+        let error = LevelDefinition::load(path).expect_err("zero time limit must be rejected");
+        assert!(
+            error.contains("time_limit_seconds must be a positive integer"),
+            "{error}"
+        );
     }
 }

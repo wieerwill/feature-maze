@@ -9,6 +9,7 @@ use crate::{
     abilities::AbilityResources,
     checkpoint::{AuthoredCheckpoint, CheckpointRuntime},
     features::{FeatureRegistry, OneShotTrap},
+    level_timer::LevelTimer,
     model::{
         AbilityKind, AbilitySlots, CharacterKind, GameTuning, PlayerId, PlayerIdentity,
         StableObjectId,
@@ -102,6 +103,7 @@ impl Plugin for LevelLifecyclePlugin {
             .init_resource::<LevelLifecycle>()
             .init_resource::<CheckpointRuntime>()
             .init_resource::<CollisionGeometry>()
+            .init_resource::<LevelTimer>()
             .add_systems(OnEnter(GameState::Loading), begin_level_load)
             .add_systems(
                 Update,
@@ -132,6 +134,7 @@ struct LevelLoadParams<'w> {
     images: ResMut<'w, Assets<Image>>,
     lifecycle: ResMut<'w, LevelLifecycle>,
     geometry: ResMut<'w, CollisionGeometry>,
+    timer: ResMut<'w, LevelTimer>,
     next_state: ResMut<'w, NextState<GameState>>,
 }
 
@@ -209,6 +212,7 @@ fn finish_level_load(
             let blend_field =
                 TerrainBlendField::from_level(definition, &params.registry, *params.blend_noise);
             *params.geometry = definition.collision_geometry();
+            params.timer.start(definition.time_limit_seconds);
             spawn_level_objects(&mut commands, definition, &params.config, &params.tuning);
             for (terrain, mesh) in build_ground_terrain_meshes(
                 &definition.ground_terrain,

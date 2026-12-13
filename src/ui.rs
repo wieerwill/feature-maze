@@ -3,6 +3,7 @@ use bevy::prelude::*;
 use crate::{
     abilities::AbilityResources,
     input::{DeviceBinding, InputMappings, LobbyAssignments, MovementTransform, SemanticAction},
+    level_timer::LevelTimer,
     model::{AbilityKind, AbilitySlot, AbilitySlots, CharacterKind, PlayerId, PlayerIdentity},
     state::{GameState, GameplaySet},
 };
@@ -10,9 +11,16 @@ use crate::{
 const HUD_PANEL_WIDTH_PERCENT: f32 = 42.0;
 const HUD_PANEL_MARGIN_PERCENT: f32 = 2.0;
 const HUD_PANEL_MAX_WIDTH: f32 = 432.0;
+const TIMER_WARNING_SECONDS: f32 = 10.0;
 
 #[derive(Component)]
 struct PlayerHud;
+
+#[derive(Component)]
+struct LevelTimerPanel;
+
+#[derive(Component)]
+struct LevelTimerText;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum HudLineKind {
@@ -33,8 +41,9 @@ pub struct HudPlugin;
 
 impl Plugin for HudPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, spawn_player_huds)
-            .add_systems(Update, update_hud_visibility)
+        app.init_resource::<LevelTimer>()
+            .add_systems(Startup, (spawn_player_huds, spawn_level_timer_hud))
+            .add_systems(Update, (update_hud_visibility, update_level_timer_hud))
             .add_systems(
                 Update,
                 update_player_huds
@@ -42,6 +51,56 @@ impl Plugin for HudPlugin {
                     .run_if(in_state(GameState::Playing)),
             );
     }
+}
+
+fn spawn_level_timer_hud(mut commands: Commands) {
+    commands.spawn((
+        Name::new("level timer HUD"),
+        LevelTimerPanel,
+        Node {
+            position_type: PositionType::Absolute,
+            right: percent(HUD_PANEL_MARGIN_PERCENT),
+            top: percent(HUD_PANEL_MARGIN_PERCENT),
+            padding: UiRect::axes(px(12), px(6)),
+            ..default()
+        },
+        BackgroundColor(Color::srgba(0.05, 0.07, 0.08, 0.92)),
+        Visibility::Hidden,
+        ZIndex(100),
+        children![(
+            LevelTimerText,
+            Text::new("TIME 0:00"),
+            TextFont::from_font_size(22.0),
+            TextColor(Color::srgb(0.96, 0.96, 0.9)),
+        )],
+    ));
+}
+
+fn update_level_timer_hud(
+    state: Res<State<GameState>>,
+    timer: Res<LevelTimer>,
+    mut panel: Single<&mut Visibility, With<LevelTimerPanel>>,
+    mut text: Single<(&mut Text, &mut TextColor), With<LevelTimerText>>,
+) {
+    let remaining = timer
+        .remaining_seconds()
+        .filter(|_| matches!(*state.get(), GameState::Playing | GameState::Paused));
+    let Some(remaining) = remaining else {
+        **panel = Visibility::Hidden;
+        return;
+    };
+    **panel = Visibility::Visible;
+    *text.0 = Text::new(format_time(remaining));
+    *text.1 = TextColor(if remaining <= TIMER_WARNING_SECONDS {
+        Color::srgb(1.0, 0.35, 0.3)
+    } else {
+        Color::srgb(0.96, 0.96, 0.9)
+    });
+}
+
+fn format_time(remaining_seconds: f32) -> String {
+    let seconds = remaining_seconds.ceil() as u32;
+    format!("TIME {}:{:02}", seconds / 60, seconds % 60)
 }
 
 fn spawn_player_huds(mut commands: Commands) {
@@ -261,7 +320,7 @@ mod tests {
 
     use super::{
         HUD_PANEL_MARGIN_PERCENT, HUD_PANEL_MAX_WIDTH, HUD_PANEL_WIDTH_PERCENT, HudLine,
-        HudLineKind, ability_label, action_line, movement_line, update_player_huds,
+        HudLineKind, ability_label, action_line, format_time, movement_line, update_player_huds,
     };
     use crate::{
         abilities::AbilityResources,
@@ -347,6 +406,14 @@ mod tests {
         assert_eq!(red_label, "Ability: RED FIREBALL");
         assert_eq!(blue_label, "Ability: BLUE FIREBALL");
         assert_ne!(red_color, blue_color);
+    }
+
+    #[test]
+    fn timer_text_rounds_up_to_whole_seconds() {
+        assert_eq!(format_time(90.0), "TIME 1:30");
+        assert_eq!(format_time(61.2), "TIME 1:02");
+        assert_eq!(format_time(0.3), "TIME 0:01");
+        assert_eq!(format_time(0.0), "TIME 0:00");
     }
 
     #[test]

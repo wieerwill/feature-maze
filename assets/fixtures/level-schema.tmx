@@ -3,6 +3,7 @@
  <properties>
   <property name="level_id" type="int" value="7" />
   <property name="initial_preset_id" type="string" value="intro_default" />
+  <property name="time_limit_seconds" type="int" value="90" />
  </properties>
  <tileset firstgid="1" source="level-schema.tsx" />
  <tileset firstgid="17" source="../tilesets/terrain/terrain-brush.tsx" />
