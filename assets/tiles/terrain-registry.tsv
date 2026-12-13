@@ -1,0 +1,11 @@
+terrain_id	asset_path
+grass	tiles/clover-ground-001.png
+mossy_grass	tiles/mossy-meadow-grass-001.png
+dark_grass	tiles/shadowed-grass-001.png
+mud	tiles/bog-mud-001.png
+water	tiles/clear-shallow-water-001.png
+dirt	tiles/loamy-garden-earth-001.png
+bog	tiles/mossy-bog-mat-001.png
+leaf_litter	tiles/brown-leaf-litter-001.png
+lichen	tiles/damp-emerald-lichen-001.png
+mixed_ground	tiles/grass-to-dirt-001.png

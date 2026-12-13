@@ -60,6 +60,8 @@ Export and author workflow:
 
 Start Tiled from the repository root with `nix develop -c tiled`. From an active Nix shell, run `tiled`.
 
+Regenerate the supplied ground-texture TSX metadata with `nix develop .#assets -c just terrain-tiles`; run `nix develop .#assets -c just terrain-tiles-check` to verify repeatability and Tiled compatibility. These tilesets reference the original high-resolution source images and do not modify production maps.
+
 1. Create or open a Tiled project rooted at `assets/`. The default level uses the co-op object classes and does not require importing reflected Bevy types.
 2. Use File > Open File in Project to open `levels/level-001.tmx` and inspect the Ground, Decoration, Collision, Traversal, and Gameplay layers, relative tileset path, object classes, and spawn points. This is the default start level and the map to build on. `fixtures/level-schema.tmx` is only for parser tests.
 3. Create a finite orthogonal map with 32-pixel tiles, 32 columns, and the layer and object-class schema above. Add `level_id` and `initial_preset_id`, then save the next production map in order, starting with `assets/levels/level-005.tmx`.

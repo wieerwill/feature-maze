@@ -5,6 +5,8 @@ use std::{
 
 use bevy::prelude::*;
 
+const TERRAIN_ASSET_MANIFEST: &str = include_str!("../../assets/tiles/terrain-registry.tsv");
+
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum TerrainId {
     Grass,
@@ -65,6 +67,20 @@ impl TerrainId {
     }
 }
 
+fn terrain_asset_path(terrain: TerrainId) -> &'static str {
+    TERRAIN_ASSET_MANIFEST
+        .lines()
+        .skip(1)
+        .filter_map(|line| line.split_once('\t'))
+        .find_map(|(identifier, path)| (identifier == terrain.as_str()).then_some(path))
+        .unwrap_or_else(|| {
+            panic!(
+                "missing asset path for visual terrain '{}'",
+                terrain.as_str()
+            )
+        })
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct TerrainTextureDefinition {
     pub asset_path: String,
@@ -92,7 +108,7 @@ impl Default for TerrainTextureRegistry {
             (
                 TerrainId::Grass,
                 definition(
-                    "tiles/clover-ground-001.png",
+                    terrain_asset_path(TerrainId::Grass),
                     0.15,
                     &[
                         TerrainId::MossyGrass,
@@ -105,7 +121,7 @@ impl Default for TerrainTextureRegistry {
             (
                 TerrainId::MossyGrass,
                 definition(
-                    "tiles/mossy-meadow-grass-001.png",
+                    terrain_asset_path(TerrainId::MossyGrass),
                     0.18,
                     &[TerrainId::Grass, TerrainId::Bog, TerrainId::Lichen],
                 ),
@@ -113,7 +129,7 @@ impl Default for TerrainTextureRegistry {
             (
                 TerrainId::DarkGrass,
                 definition(
-                    "tiles/shadowed-grass-001.png",
+                    terrain_asset_path(TerrainId::DarkGrass),
                     0.18,
                     &[
                         TerrainId::Grass,
@@ -125,7 +141,7 @@ impl Default for TerrainTextureRegistry {
             (
                 TerrainId::Mud,
                 definition(
-                    "tiles/bog-mud-001.png",
+                    terrain_asset_path(TerrainId::Mud),
                     0.2,
                     &[TerrainId::Dirt, TerrainId::Bog, TerrainId::Water],
                 ),
@@ -133,7 +149,7 @@ impl Default for TerrainTextureRegistry {
             (
                 TerrainId::Water,
                 definition(
-                    "tiles/clear-shallow-water-001.png",
+                    terrain_asset_path(TerrainId::Water),
                     0.12,
                     &[TerrainId::Mud, TerrainId::Bog],
                 ),
@@ -141,7 +157,7 @@ impl Default for TerrainTextureRegistry {
             (
                 TerrainId::Dirt,
                 definition(
-                    "tiles/loamy-garden-earth-001.png",
+                    terrain_asset_path(TerrainId::Dirt),
                     0.18,
                     &[TerrainId::Grass, TerrainId::Mud, TerrainId::LeafLitter],
                 ),
@@ -149,7 +165,7 @@ impl Default for TerrainTextureRegistry {
             (
                 TerrainId::Bog,
                 definition(
-                    "tiles/mossy-bog-mat-001.png",
+                    terrain_asset_path(TerrainId::Bog),
                     0.22,
                     &[
                         TerrainId::Mud,
@@ -162,7 +178,7 @@ impl Default for TerrainTextureRegistry {
             (
                 TerrainId::LeafLitter,
                 definition(
-                    "tiles/brown-leaf-litter-001.png",
+                    terrain_asset_path(TerrainId::LeafLitter),
                     0.2,
                     &[TerrainId::Grass, TerrainId::DarkGrass, TerrainId::Dirt],
                 ),
@@ -170,7 +186,7 @@ impl Default for TerrainTextureRegistry {
             (
                 TerrainId::Lichen,
                 definition(
-                    "tiles/damp-emerald-lichen-001.png",
+                    terrain_asset_path(TerrainId::Lichen),
                     0.2,
                     &[TerrainId::MossyGrass, TerrainId::Bog, TerrainId::DarkGrass],
                 ),
@@ -178,7 +194,7 @@ impl Default for TerrainTextureRegistry {
             (
                 TerrainId::MixedGround,
                 definition(
-                    "tiles/grass-to-dirt-001.png",
+                    terrain_asset_path(TerrainId::MixedGround),
                     0.3,
                     &[TerrainId::Grass, TerrainId::Dirt],
                 ),
@@ -414,22 +430,24 @@ mod tests {
     #[test]
     fn default_registry_maps_all_stable_ids_to_the_supplied_textures() {
         let registry = TerrainTextureRegistry::default();
-        let expected = [
-            (TerrainId::Grass, "tiles/clover-ground-001.png"),
-            (TerrainId::MossyGrass, "tiles/mossy-meadow-grass-001.png"),
-            (TerrainId::DarkGrass, "tiles/shadowed-grass-001.png"),
-            (TerrainId::Mud, "tiles/bog-mud-001.png"),
-            (TerrainId::Water, "tiles/clear-shallow-water-001.png"),
-            (TerrainId::Dirt, "tiles/loamy-garden-earth-001.png"),
-            (TerrainId::Bog, "tiles/mossy-bog-mat-001.png"),
-            (TerrainId::LeafLitter, "tiles/brown-leaf-litter-001.png"),
-            (TerrainId::Lichen, "tiles/damp-emerald-lichen-001.png"),
-            (TerrainId::MixedGround, "tiles/grass-to-dirt-001.png"),
-        ];
+        let rows = TERRAIN_ASSET_MANIFEST.lines().skip(1).collect::<Vec<_>>();
+        assert_eq!(rows.len(), TerrainId::ALL.len());
+
+        let mut seen = Vec::new();
+        for row in rows {
+            let (identifier, path) = row.split_once('\t').unwrap();
+            let terrain = TerrainId::parse(identifier).unwrap();
+            assert!(
+                !seen.contains(&terrain),
+                "duplicate terrain ID: {identifier}"
+            );
+            seen.push(terrain);
+            assert_eq!(registry.entry(terrain).unwrap().asset_path, path);
+        }
 
         assert_eq!(registry.entries.len(), TerrainId::ALL.len());
-        for (terrain, path) in expected {
-            assert_eq!(registry.entry(terrain).unwrap().asset_path, path);
+        for terrain in TerrainId::ALL {
+            assert!(seen.contains(&terrain));
             assert_eq!(TerrainId::parse(terrain.as_str()), Ok(terrain));
         }
     }
@@ -466,7 +484,7 @@ mod tests {
         assert_eq!(resolution.terrain, TerrainId::Grass);
         assert_eq!(
             resolution.definition.asset_path,
-            "tiles/clover-ground-001.png"
+            terrain_asset_path(TerrainId::Grass)
         );
         let diagnostic = resolution.diagnostic.unwrap();
         assert!(diagnostic.contains("unknown visual terrain identifier 'lava'"));
@@ -485,8 +503,12 @@ mod tests {
         let _ = fs::remove_dir_all(&temp_root);
         fs::create_dir_all(&tile_dir).unwrap();
         fs::copy(
-            assets_root().join("tiles/clover-ground-001.png"),
-            tile_dir.join("clover-ground-001.png"),
+            assets_root().join(terrain_asset_path(TerrainId::Grass)),
+            tile_dir.join(
+                Path::new(terrain_asset_path(TerrainId::Grass))
+                    .file_name()
+                    .unwrap(),
+            ),
         )
         .unwrap();
 
@@ -496,7 +518,7 @@ mod tests {
         assert_eq!(resolution.terrain, TerrainId::Grass);
         assert_eq!(
             resolution.definition.asset_path,
-            "tiles/clover-ground-001.png"
+            terrain_asset_path(TerrainId::Grass)
         );
         let diagnostic = resolution.diagnostic.unwrap();
         assert!(diagnostic.contains("texture for visual terrain 'water' was not found"));

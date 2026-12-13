@@ -1,6 +1,6 @@
 # Ground texture asset validation
 
-The ten supplied textures are stored unchanged in this directory. They are source images for later terrain work and are not currently referenced by a TSX or production map.
+The ten supplied textures are stored unchanged in this directory. Generated Tiled tilesets reference these high-resolution source images directly; production maps do not yet use them.
 
 ## Inventory
 
@@ -26,6 +26,19 @@ Horizontal and vertical joins were inspected from temporary 2x2 repeats outside 
 All ten names appear in Free Game Assets' [Painterly Fantasy Textures catalog](https://www.freegameassets.com/painterly-fantasy-textures): `Bog Mud`, `Clear Shallow Water`, `Loamy Garden Earth`, and `Mossy Bog Mat` on [page 1](https://www.freegameassets.com/painterly-fantasy-textures); `Clover Ground`, `Mossy Meadow Grass`, `Shadowed Grass`, and `Brown Leaf Litter` on [page 2](https://www.freegameassets.com/painterly-fantasy-textures?page=2); `Damp Emerald Lichen` on [page 3](https://www.freegameassets.com/painterly-fantasy-textures?page=3); and `Grass To Dirt` on [page 5](https://www.freegameassets.com/painterly-fantasy-textures?page=5). The collection labels its textures as CC0. The site's [terms](https://www.freegameassets.com/legal/terms) state that each downloadable asset's displayed license governs use.
 
 The collection listing does not expose a per-file license artifact or specify a CC0 version. The site's CC0 collection label is recorded as the available license evidence; the precise per-file legal text/version remains unresolved. No required attribution text is displayed. This project retains the source link for traceability.
+
+## Tiled ground atlases
+
+Each 1024x1024 source image is registered in `terrain-registry.tsv` by its stable semantic ID. The generated TSX treats each source as a 32-column atlas of 32x32 cells (1024 tile IDs), matching the existing map grid. It does not resample or rewrite the high-resolution PNGs. Tiled shows the source atlas, and the generator creates separate 256x256 inventory previews under `assets/tilesets/terrain/previews/`.
+
+Generate or verify the editor metadata from the repository root:
+
+```sh
+nix develop .#assets -c just terrain-tiles
+nix develop .#assets -c just terrain-tiles-check
+```
+
+The TSX files are written to `assets/tilesets/terrain/` and contain the matching `terrain_id` property. A contiguous placement of atlas cells preserves the source image layout; arbitrary isolated cells are not guaranteed to join seamlessly. The previews are not used at runtime, and the generated TSX files are not referenced by production levels.
 
 ## Suitability
 

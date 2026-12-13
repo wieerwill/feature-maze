@@ -5,7 +5,8 @@
 - Logical view: 1024x576 pixels at 16:9.
 - Map and collision grid: 32x32 world units per tile; player bodies are 32x32 units.
 - Pixel density: the licensed 64px atlas is reduced by 2x with nearest-neighbor filtering.
-- Palette and lighting: retain the Kenney atlas palette; add no lighting or smoothing.
+- Terrain sheets remain at 1024x1024 and are exposed as 32px atlas cells without resampling.
+- The Sokoban atlas retains its Kenney palette; terrain sheets retain their supplied colors and shading without processing.
 - Layer order: `Ground`, `Decoration`, `Collision`, `Traversal`, `Gameplay`.
 - Camera: fixed 32-tile width and 18-tile view height; the default level is taller so it can scroll north.
 
@@ -22,10 +23,25 @@ The production progression maps that use this tileset are under
 
 ## Existing map and tile workflow
 
-There is no repository-owned tile-processing program, tileset generator,
-image-conversion command, or tile-specific `just` recipe. The checked-in
-`sokoban-32.png` is already the 32-pixel nearest-neighbor derivative; its
-generation command and source image are not part of this repository.
+There is no standalone tile-processing executable or image-conversion
+pipeline. The checked-in `sokoban-32.png` is already the 32-pixel
+nearest-neighbor derivative; its generation command and source image are not
+part of this repository. Supplied ground sheets are exposed to Tiled through
+generated TSX metadata using the existing `just` command interface:
+
+```sh
+nix develop .#assets -c just terrain-tiles
+nix develop .#assets -c just terrain-tiles-check
+```
+
+The shared mapping is `assets/tiles/terrain-registry.tsv`. Each generated
+`assets/tilesets/terrain/terrain-<id>.tsx` keeps the stable semantic ID and
+points to the original 1024x1024 PNG as a 32x32 atlas. The generation command
+does not create another executable, resample source art, or modify levels. It
+also creates separate 256x256 inventory previews with the existing ImageMagick
+tool. The full atlas is the Tiled preview. Tiles laid from adjacent source
+cells retain the original image continuity; arbitrary cells can have visible
+joins.
 
 Open the existing editor with `nix develop -c tiled`, or enter `nix develop`
 and run `tiled`. Tiled edits the finite orthogonal TMX maps directly. A TMX
@@ -45,12 +61,13 @@ geometry and spawns the gameplay entities after map dependencies load.
 
 The logical tile size is 32 by 32 Tiled pixels and 32 by 32 world units. Maps
 are 32 tiles wide and may vary in height; the logical camera view is 32 by 18
-tiles (1024 by 576 world units). The current PNG files under `assets/tiles/`
-are not referenced by a TSX or production TMX map, so they are not part of the
-existing renderer pipeline yet. Their asset validation and licensing are
-tracked separately.
+tiles (1024 by 576 world units). The generated terrain TSX files reference the
+PNGs under `assets/tiles/`, but no production TMX map uses them yet. The
+runtime renderer and production maps remain unchanged by atlas generation.
+Asset validation and licensing are tracked separately.
 
 Terrain work should extend the existing Tiled asset and level lifecycle rather
-than add a second editor, map parser, or CLI wrapper. The present renderer
-handles discrete tileset cells; continuous ground texture rendering is not
-implemented by this pipeline and remains a separate terrain feature decision.
+than add a second editor, map parser, or standalone CLI wrapper. The present
+renderer handles discrete tileset cells; continuous ground texture rendering
+is not implemented by this pipeline and remains a separate terrain feature
+decision.
