@@ -1400,9 +1400,7 @@ mod tests {
         assert!(hud.contains(&"Ability: BLUE FIREBALL".to_owned()));
         assert!(hud.contains(&"Ability: RED FIREBALL".to_owned()));
         assert!(hud.contains(&"Mana: 100%".to_owned()));
-        assert!(
-            hud.contains(&"Move WASD: W->\u{2193} A->\u{2192} S->\u{2191} D->\u{2190}".to_owned())
-        );
+        assert!(hud.contains(&"Move WASD: Up: S Left: D Down: W Right: A".to_owned()));
         assert_eq!(
             app.world().resource::<Time<Virtual>>().relative_speed(),
             0.35
