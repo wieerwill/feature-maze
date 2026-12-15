@@ -1,8 +1,8 @@
 use bevy::prelude::*;
 
-use super::{LobbyAssignments, RawMovementIntent, SemanticActionBuffer};
+use super::{RawMovementIntent, SemanticActionBuffer, devices::PlayerActions};
 use crate::{
-    model::{GameTuning, PlayerId},
+    model::PlayerId,
     state::{GameState, GameplaySet},
 };
 
@@ -123,18 +123,15 @@ fn reset_gameplay_controls(
 }
 
 fn update_input_gate(
-    assignments: Res<LobbyAssignments>,
     mappings: Res<InputMappings>,
-    gamepads: Query<&Gamepad>,
-    keyboard: Res<ButtonInput<KeyCode>>,
-    tuning: Res<GameTuning>,
+    player_actions: PlayerActions,
     mut gate: ResMut<InputGate>,
     mut actions: ResMut<SemanticActionBuffer>,
 ) {
     advance_gate(
         &mut gate,
         mappings.revision(),
-        controls_are_neutral(&assignments, &gamepads, &keyboard, tuning.input_deadzone),
+        player_actions.all_neutral(),
         &mut actions,
     );
 }
@@ -158,66 +155,6 @@ fn advance_gate(
     }
 }
 
-pub(super) fn controls_are_neutral(
-    assignments: &LobbyAssignments,
-    gamepads: &Query<&Gamepad>,
-    keyboard: &ButtonInput<KeyCode>,
-    deadzone: f32,
-) -> bool {
-    PlayerId::ALL.into_iter().all(|player| {
-        let Some(binding) = assignments.binding(player) else {
-            return true;
-        };
-        match binding {
-            super::DeviceBinding::Gamepad(entity) => match gamepads.get(entity) {
-                Err(_) => false,
-                Ok(gamepad) => gamepad_controls_are_neutral(
-                    gamepad.left_stick(),
-                    gamepad.dpad(),
-                    gamepad.pressed(GamepadButton::South),
-                    deadzone,
-                ),
-            },
-            super::DeviceBinding::KeyboardWASD => keyboard_controls_are_neutral(
-                keyboard,
-                [
-                    KeyCode::KeyW,
-                    KeyCode::KeyA,
-                    KeyCode::KeyS,
-                    KeyCode::KeyD,
-                    KeyCode::KeyF,
-                ],
-            ),
-            super::DeviceBinding::KeyboardArrows => keyboard_controls_are_neutral(
-                keyboard,
-                [
-                    KeyCode::ArrowUp,
-                    KeyCode::ArrowDown,
-                    KeyCode::ArrowLeft,
-                    KeyCode::ArrowRight,
-                    KeyCode::KeyK,
-                ],
-            ),
-        }
-    })
-}
-
-fn gamepad_controls_are_neutral(
-    stick: Vec2,
-    dpad: Vec2,
-    cast_pressed: bool,
-    deadzone: f32,
-) -> bool {
-    stick.length() <= deadzone && dpad == Vec2::ZERO && !cast_pressed
-}
-
-fn keyboard_controls_are_neutral<const N: usize>(
-    keyboard: &ButtonInput<KeyCode>,
-    controls: [KeyCode; N],
-) -> bool {
-    !keyboard.any_pressed(controls)
-}
-
 fn apply_movement_mapping(
     raw: Res<RawMovementIntent>,
     mappings: Res<InputMappings>,
@@ -238,8 +175,7 @@ mod tests {
     use bevy::prelude::*;
 
     use super::{
-        InputGate, InputMappings, MovementTransform, advance_gate, gamepad_controls_are_neutral,
-        keyboard_controls_are_neutral, reset_gameplay_controls,
+        InputGate, InputMappings, MovementTransform, advance_gate, reset_gameplay_controls,
     };
     use crate::{
         input::{
@@ -399,39 +335,5 @@ mod tests {
         assert!(gate.is_blocked());
         advance_gate(&mut gate, 0, true, &mut actions);
         assert!(!gate.is_blocked());
-    }
-
-    #[test]
-    fn gate_waits_for_stick_dpad_movement_and_action_controls_to_release() {
-        assert!(gamepad_controls_are_neutral(
-            Vec2::new(0.19, 0.0),
-            Vec2::ZERO,
-            false,
-            0.2
-        ));
-        for (stick, dpad, cast) in [
-            (Vec2::X, Vec2::ZERO, false),
-            (Vec2::ZERO, Vec2::Y, false),
-            (Vec2::ZERO, Vec2::ZERO, true),
-        ] {
-            assert!(!gamepad_controls_are_neutral(stick, dpad, cast, 0.2));
-        }
-
-        let mut keys = ButtonInput::default();
-        assert!(keyboard_controls_are_neutral(
-            &keys,
-            [KeyCode::KeyW, KeyCode::KeyF]
-        ));
-        keys.press(KeyCode::KeyW);
-        assert!(!keyboard_controls_are_neutral(
-            &keys,
-            [KeyCode::KeyW, KeyCode::KeyF]
-        ));
-        keys.release(KeyCode::KeyW);
-        keys.press(KeyCode::KeyF);
-        assert!(!keyboard_controls_are_neutral(
-            &keys,
-            [KeyCode::KeyW, KeyCode::KeyF]
-        ));
     }
 }

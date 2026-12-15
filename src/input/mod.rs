@@ -1,8 +1,12 @@
 mod actions;
+mod devices;
 mod lobby;
 mod mapping;
+mod menu;
 mod movement;
 mod pause;
+#[cfg(test)]
+mod test_support;
 
 use bevy::ecs::schedule::IntoScheduleConfigs;
 
@@ -15,6 +19,8 @@ pub struct LobbyPlugin;
 
 impl bevy::prelude::Plugin for LobbyPlugin {
     fn build(&self, app: &mut bevy::prelude::App) {
+        devices::input_plugin(app);
+        menu::input_plugin(app);
         movement::input_plugin(app);
         actions::input_plugin(app);
         mapping::input_plugin(app);

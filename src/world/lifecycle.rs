@@ -592,7 +592,8 @@ mod tests {
     use bevy::{
         app::AppExit,
         ecs::system::{RunSystemOnce, SystemParam},
-        input::gamepad::{GamepadButtonStateChangedEvent, GamepadConnectionEvent},
+        input::gamepad::GamepadConnectionEvent,
+        input::mouse::MouseScrollPixelsPerLine,
         prelude::*,
         state::app::StatesPlugin,
         time::{Real, Virtual},
@@ -788,12 +789,13 @@ mod tests {
             .insert_resource(FixtureDefinition(definition.clone()))
             .insert_resource(Time::<Real>::default())
             .insert_resource(Time::<Virtual>::default())
+            .init_resource::<Time>()
             .insert_resource(CollisionGeometry::default())
             .init_resource::<CheckpointRuntime>()
             .init_resource::<LevelLifecycle>()
             .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<MouseScrollPixelsPerLine>()
             .add_message::<AppExit>()
-            .add_message::<GamepadButtonStateChangedEvent>()
             .add_message::<GamepadConnectionEvent>()
             .add_plugins(LobbyPlugin)
             .add_plugins(AbilityPlugin)
@@ -805,6 +807,8 @@ mod tests {
             .add_plugins(DebugPlugin)
             .add_systems(OnEnter(GameState::Loading), spawn_disposable_fixture)
             .add_systems(OnEnter(GameState::Complete), unload_level);
+        app.finish();
+        app.cleanup();
         app.update();
         app.world_mut()
             .resource_mut::<LobbyAssignments>()
