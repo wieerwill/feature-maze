@@ -1258,7 +1258,7 @@ mod tests {
         assert!(goal_size.x >= 64.0 && goal_size.y >= 32.0);
         assert_eq!(goal_destination, Some("level-002.tmx"));
         assert_eq!(geometry.solids.len(), 20);
-        assert_eq!(geometry.barriers.len(), 1);
+        assert_eq!(geometry.barriers.len(), 4);
         assert!(geometry.traversals.is_empty());
         assert!(
             level

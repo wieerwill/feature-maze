@@ -667,16 +667,14 @@ mod tests {
                     if tile_layer.get_tile(x, y).is_some() {
                         let tile = app.world_mut().spawn(TileVisible(true)).id();
                         storage.set(&TilePos::new(x as u32, map.height - 1 - y as u32), tile);
-                        let covered = layer.name == "Decoration"
-                            && (14..16).contains(&x)
-                            && (33..35).contains(&y);
+                        let covered = layer.name == "Decoration" && (x, y) == (14, 34);
                         expected.push((tile, covered));
                     }
                 }
             }
             app.world_mut().spawn((TiledTilemapOf(entity), storage));
         }
-        assert_eq!(expected.iter().filter(|(_, covered)| *covered).count(), 4);
+        assert_eq!(expected.iter().filter(|(_, covered)| *covered).count(), 1);
         app.update();
         assert!(
             expected
@@ -958,7 +956,7 @@ mod tests {
                 .iter()
                 .filter(|object| matches!(object, LevelObject::Trap { .. }))
                 .count(),
-            1
+            4
         );
     }
 
@@ -1121,7 +1119,7 @@ mod tests {
             "at least one spawn needs a straight, unobstructed approach to the trap"
         );
         let mut traps = app.world_mut().query::<&OneShotTrap>();
-        assert_eq!(traps.iter(app.world()).count(), 1);
+        assert_eq!(traps.iter(app.world()).count(), 4);
 
         let witch = fixture_player_entity(&mut app, PlayerId::One);
         let mut segment = app

@@ -943,6 +943,15 @@ mod tests {
         )
         .expect("production level should validate");
         let geometry = level.collision_geometry();
+        let target = geometry
+            .barriers
+            .iter()
+            .find(|barrier| barrier.id.object() == 42)
+            .expect("level 001 should contain the test stone");
+        let start = Vec2::new(
+            (target.bounds.min.x + target.bounds.max.x) / 2.0,
+            target.bounds.min.y - 16.0,
+        );
         let mut app = ability_collision_test_app();
         *app.world_mut().resource_mut::<CollisionGeometry>() = geometry.clone();
 
@@ -975,21 +984,35 @@ mod tests {
                     remaining_range_world_units: 1000.0,
                     remaining_lifetime_seconds: 5.0,
                 },
-                Transform::from_xyz(-32.0, -448.0, 2.0),
+                Transform::from_translation(start.extend(2.0)),
             ))
             .id();
 
         advance_collision_test_app(&mut app);
 
-        let mut barriers = app.world_mut().query::<&BarrierState>();
-        assert_eq!(barriers.iter(app.world()).count(), 0);
         assert!(app.world().get::<Projectile>(red_shot).is_none());
-        assert!(
+        let mut remaining_ids: Vec<_> = geometry
+            .barriers
+            .iter()
+            .filter_map(|barrier| (barrier.id != target.id).then_some(barrier.id))
+            .collect();
+        assert_eq!(
             app.world()
                 .resource::<CollisionGeometry>()
                 .barriers
-                .is_empty()
+                .iter()
+                .map(|barrier| barrier.id)
+                .collect::<Vec<_>>(),
+            remaining_ids
         );
+        let mut entities = app.world_mut().query::<&BarrierState>();
+        let mut rendered_ids: Vec<_> = entities
+            .iter(app.world())
+            .map(|barrier| barrier.id)
+            .collect();
+        rendered_ids.sort_unstable();
+        remaining_ids.sort_unstable();
+        assert_eq!(rendered_ids, remaining_ids);
     }
 
     #[test]
