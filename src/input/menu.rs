@@ -1,13 +1,14 @@
+use super::LobbyMode;
 use bevy::{ecs::system::SystemParam, prelude::*};
 use bevy_enhanced_input::prelude::*;
 
 /// Commands that are not tied to a character: lobby mode, start/resume, pause, quit.
-#[derive(Component, Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) enum MenuCommand {
-    SelectTwoGamepads,
-    SelectGamepadAndKeyboard,
-    SelectTwoKeyboards,
+#[derive(Component, Message, Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum MenuCommand {
+    SelectMode(LobbyMode),
     Confirm,
+    Credits,
+    Back,
     Pause,
     Quit,
 }
@@ -34,6 +35,14 @@ pub(super) struct Confirm;
 
 #[derive(InputAction)]
 #[action_output(bool)]
+struct ShowCredits;
+
+#[derive(InputAction)]
+#[action_output(bool)]
+struct CloseCredits;
+
+#[derive(InputAction)]
+#[action_output(bool)]
 pub(super) struct PauseGame;
 
 #[derive(InputAction)]
@@ -52,44 +61,58 @@ fn spawn_menu_controls(mut commands: Commands) {
     spawn_command::<SelectTwoGamepads>(
         &mut commands,
         context,
-        MenuCommand::SelectTwoGamepads,
-        [
-            Binding::from(KeyCode::Digit1),
-            GamepadButton::DPadLeft.into(),
-        ],
+        MenuCommand::SelectMode(LobbyMode::TwoGamepads),
+        KeyCode::Digit1,
+        GamepadButton::DPadLeft,
     );
     spawn_command::<SelectGamepadAndKeyboard>(
         &mut commands,
         context,
-        MenuCommand::SelectGamepadAndKeyboard,
-        [Binding::from(KeyCode::Digit2), GamepadButton::DPadUp.into()],
+        MenuCommand::SelectMode(LobbyMode::GamepadAndKeyboard),
+        KeyCode::Digit2,
+        GamepadButton::DPadUp,
     );
     spawn_command::<SelectTwoKeyboards>(
         &mut commands,
         context,
-        MenuCommand::SelectTwoKeyboards,
-        [
-            Binding::from(KeyCode::Digit3),
-            GamepadButton::DPadRight.into(),
-        ],
+        MenuCommand::SelectMode(LobbyMode::TwoKeyboards),
+        KeyCode::Digit3,
+        GamepadButton::DPadRight,
     );
     spawn_command::<Confirm>(
         &mut commands,
         context,
         MenuCommand::Confirm,
-        [Binding::from(KeyCode::Space), GamepadButton::Start.into()],
+        KeyCode::Space,
+        GamepadButton::Start,
+    );
+    spawn_command::<ShowCredits>(
+        &mut commands,
+        context,
+        MenuCommand::Credits,
+        KeyCode::KeyC,
+        GamepadButton::North,
+    );
+    spawn_command::<CloseCredits>(
+        &mut commands,
+        context,
+        MenuCommand::Back,
+        KeyCode::Escape,
+        GamepadButton::East,
     );
     spawn_command::<PauseGame>(
         &mut commands,
         context,
         MenuCommand::Pause,
-        [Binding::from(KeyCode::Escape), GamepadButton::Start.into()],
+        KeyCode::Escape,
+        GamepadButton::Start,
     );
     spawn_command::<QuitGame>(
         &mut commands,
         context,
         MenuCommand::Quit,
-        [Binding::from(KeyCode::Escape), GamepadButton::Select.into()],
+        KeyCode::Escape,
+        GamepadButton::Select,
     );
 }
 
@@ -97,7 +120,8 @@ fn spawn_command<A: InputAction>(
     commands: &mut Commands,
     context: Entity,
     command: MenuCommand,
-    bindings: [Binding; 2],
+    key: KeyCode,
+    button: GamepadButton,
 ) {
     let action = commands
         .spawn((
@@ -106,7 +130,7 @@ fn spawn_command<A: InputAction>(
             command,
         ))
         .id();
-    for binding in bindings {
+    for binding in [Binding::from(key), button.into()] {
         commands.spawn((BindingOf(action), binding));
     }
 }
@@ -168,11 +192,24 @@ mod tests {
     #[test]
     fn keyboard_keys_trigger_each_menu_command_once_per_press() {
         let cases = [
-            (KeyCode::Digit1, vec![MenuCommand::SelectTwoGamepads]),
-            (KeyCode::Digit2, vec![MenuCommand::SelectGamepadAndKeyboard]),
-            (KeyCode::Digit3, vec![MenuCommand::SelectTwoKeyboards]),
+            (
+                KeyCode::Digit1,
+                vec![MenuCommand::SelectMode(LobbyMode::TwoGamepads)],
+            ),
+            (
+                KeyCode::Digit2,
+                vec![MenuCommand::SelectMode(LobbyMode::GamepadAndKeyboard)],
+            ),
+            (
+                KeyCode::Digit3,
+                vec![MenuCommand::SelectMode(LobbyMode::TwoKeyboards)],
+            ),
             (KeyCode::Space, vec![MenuCommand::Confirm]),
-            (KeyCode::Escape, vec![MenuCommand::Pause, MenuCommand::Quit]),
+            (KeyCode::KeyC, vec![MenuCommand::Credits]),
+            (
+                KeyCode::Escape,
+                vec![MenuCommand::Pause, MenuCommand::Quit, MenuCommand::Back],
+            ),
         ];
         for (key, expected) in cases {
             let mut app = input_app();
@@ -204,21 +241,23 @@ mod tests {
         let cases = [
             (
                 GamepadButton::DPadLeft,
-                vec![MenuCommand::SelectTwoGamepads],
+                vec![MenuCommand::SelectMode(LobbyMode::TwoGamepads)],
             ),
             (
                 GamepadButton::DPadUp,
-                vec![MenuCommand::SelectGamepadAndKeyboard],
+                vec![MenuCommand::SelectMode(LobbyMode::GamepadAndKeyboard)],
             ),
             (
                 GamepadButton::DPadRight,
-                vec![MenuCommand::SelectTwoKeyboards],
+                vec![MenuCommand::SelectMode(LobbyMode::TwoKeyboards)],
             ),
             (
                 GamepadButton::Start,
                 vec![MenuCommand::Confirm, MenuCommand::Pause],
             ),
             (GamepadButton::Select, vec![MenuCommand::Quit]),
+            (GamepadButton::North, vec![MenuCommand::Credits]),
+            (GamepadButton::East, vec![MenuCommand::Back]),
         ];
         for (button, expected) in cases {
             let mut app = input_app();
@@ -272,6 +311,158 @@ mod tests {
             *app.world().resource::<NextState<GameState>>(),
             NextState::Pending(GameState::Loading)
         ));
+    }
+
+    #[test]
+    fn credits_block_setup_and_escape_closes_before_quitting() {
+        use crate::input::CreditsOpen;
+        let mut app = input_app();
+        press_key(&mut app, KeyCode::KeyC);
+        assert!(app.world().resource::<CreditsOpen>().0);
+        press_key(&mut app, KeyCode::Digit3);
+        assert_eq!(
+            app.world().resource::<LobbyAssignments>().mode,
+            Some(LobbyMode::TwoGamepads)
+        );
+        press_key(&mut app, KeyCode::Escape);
+        assert!(!app.world().resource::<CreditsOpen>().0);
+        assert!(app.should_exit().is_none());
+        release_key(&mut app, KeyCode::Escape);
+        press_key(&mut app, KeyCode::Escape);
+        assert_eq!(app.should_exit(), Some(AppExit::Success));
+    }
+
+    #[test]
+    fn ready_lobby_ignores_enter_and_starts_on_space() {
+        let mut app = input_app();
+        press_key(&mut app, KeyCode::Digit3);
+        assert!(app.world().resource::<LobbyAssignments>().is_ready());
+        press_key(&mut app, KeyCode::Enter);
+        assert!(matches!(
+            *app.world().resource::<NextState<GameState>>(),
+            NextState::Unchanged
+        ));
+        press_key(&mut app, KeyCode::Space);
+        assert!(matches!(
+            *app.world().resource::<NextState<GameState>>(),
+            NextState::Pending(GameState::Loading)
+        ));
+    }
+
+    #[test]
+    fn mouse_commands_obey_readiness_and_require_a_new_press() {
+        let mut app = input_app();
+        app.world_mut().write_message(MenuCommand::Confirm);
+        app.update();
+        app.world_mut()
+            .write_message(MenuCommand::SelectMode(LobbyMode::TwoKeyboards));
+        app.update();
+        assert!(app.world().resource::<LobbyAssignments>().is_ready());
+        assert!(matches!(
+            *app.world().resource::<NextState<GameState>>(),
+            NextState::Unchanged
+        ));
+        app.world_mut().write_message(MenuCommand::Confirm);
+        app.update();
+        assert!(matches!(
+            *app.world().resource::<NextState<GameState>>(),
+            NextState::Pending(GameState::Loading)
+        ));
+    }
+
+    #[test]
+    fn only_the_last_click_counts_before_keyboard_confirmation() {
+        let mut app = input_app();
+        app.world_mut().write_message(MenuCommand::Credits);
+        app.world_mut()
+            .write_message(MenuCommand::SelectMode(LobbyMode::TwoKeyboards));
+        press_key(&mut app, KeyCode::Space);
+        assert!(matches!(
+            *app.world().resource::<NextState<GameState>>(),
+            NextState::Pending(GameState::Loading)
+        ));
+    }
+
+    #[test]
+    fn credits_take_priority_over_quit_and_mode_selection() {
+        let mut app = input_app();
+        app.world_mut().write_message(MenuCommand::Credits);
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::Digit3);
+        press_key(&mut app, KeyCode::Escape);
+        assert!(app.world().resource::<crate::input::CreditsOpen>().0);
+        assert!(!app.world().resource::<LobbyAssignments>().is_ready());
+        assert!(app.should_exit().is_none());
+    }
+
+    #[test]
+    fn disconnect_in_credits_clears_readiness_before_start() {
+        use bevy::input::gamepad::{GamepadConnection, GamepadConnectionEvent};
+        let mut app = input_app();
+        let pad = connect_gamepad(&mut app);
+        press_key(&mut app, KeyCode::Digit2);
+        set_button(&mut app, pad, GamepadButton::South, 1.0);
+        app.update();
+        assert!(app.world().resource::<LobbyAssignments>().is_ready());
+        set_button(&mut app, pad, GamepadButton::North, 1.0);
+        app.update();
+        assert!(app.world().resource::<crate::input::CreditsOpen>().0);
+        app.world_mut().write_message(GamepadConnectionEvent::new(
+            pad,
+            GamepadConnection::Disconnected,
+        ));
+        app.update();
+        assert!(!app.world().resource::<LobbyAssignments>().is_ready());
+        press_key(&mut app, KeyCode::Escape);
+        press_key(&mut app, KeyCode::Space);
+        assert!(matches!(
+            *app.world().resource::<NextState<GameState>>(),
+            NextState::Unchanged
+        ));
+    }
+
+    #[test]
+    fn escape_pauses_without_quitting_and_space_resumes() {
+        let mut app = input_app();
+        press_key(&mut app, KeyCode::Digit3);
+        press_key(&mut app, KeyCode::Space);
+        app.update();
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Playing);
+        app.update();
+        app.update();
+        assert_eq!(
+            *app.world().resource::<State<GameState>>().get(),
+            GameState::Playing
+        );
+
+        release_key(&mut app, KeyCode::Space);
+        press_key(&mut app, KeyCode::Space);
+        app.update();
+        assert_eq!(
+            *app.world().resource::<State<GameState>>().get(),
+            GameState::Playing
+        );
+        release_key(&mut app, KeyCode::Space);
+
+        press_key(&mut app, KeyCode::Escape);
+        app.update();
+        app.update();
+        assert_eq!(
+            *app.world().resource::<State<GameState>>().get(),
+            GameState::Paused
+        );
+        assert!(app.should_exit().is_none());
+
+        release_key(&mut app, KeyCode::Escape);
+        press_key(&mut app, KeyCode::Space);
+        app.update();
+        assert_eq!(
+            *app.world().resource::<State<GameState>>().get(),
+            GameState::Playing
+        );
     }
 
     #[test]

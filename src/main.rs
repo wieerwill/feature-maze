@@ -25,7 +25,7 @@ fn main() {
                 .set(ImagePlugin::default_nearest())
                 .set(WindowPlugin {
                     primary_window: Some(Window {
-                        title: "Feature Labyrinth - Tiled Fixture".into(),
+                        title: "Feature Maze".into(),
                         resolution: (1280, 720).into(),
                         mode: camera::initial_window_mode(),
                         ..default()
@@ -49,5 +49,6 @@ fn main() {
         .add_plugins(level_timer::LevelTimerPlugin)
         .add_plugins(goal::GoalPlugin)
         .add_plugins(ui::HudPlugin)
+        .add_plugins(ui::start_menu::plugin)
         .run();
 }

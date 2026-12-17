@@ -21,7 +21,7 @@ impl Plugin for WorldPlugin {
             .add_plugins(lifecycle::LevelLifecyclePlugin)
             .add_plugins(terrain::TerrainTextureRegistryPlugin)
             .add_systems(OnEnter(GameState::Loading), unload_lobby_preview)
-            .add_systems(Startup, load_default_level_preview);
+            .add_systems(OnEnter(GameState::Lobby), load_default_level_preview);
     }
 }
 

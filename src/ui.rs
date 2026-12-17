@@ -1,3 +1,4 @@
+pub mod start_menu;
 use bevy::prelude::*;
 
 use crate::{
@@ -239,8 +240,8 @@ fn character_label(character: CharacterKind) -> &'static str {
 
 fn character_color(character: CharacterKind) -> Color {
     match character {
-        CharacterKind::Witch => Color::srgb(0.84, 0.58, 0.92),
-        CharacterKind::Druid => Color::srgb(0.62, 0.9, 0.62),
+        CharacterKind::Witch => Color::srgb(1.0, 0.4, 0.35),
+        CharacterKind::Druid => Color::srgb(0.42, 0.68, 1.0),
     }
 }
 
