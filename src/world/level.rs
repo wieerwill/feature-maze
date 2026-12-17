@@ -12,6 +12,8 @@ use bevy_ecs_tiled::{
 use crate::model::{AbilityKind, CharacterKind, LevelId, StableObjectId};
 use crate::world::terrain::TerrainId;
 
+const ASSET_ROOT: &str = "assets";
+
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct FeatureId(String);
 
@@ -154,6 +156,8 @@ pub struct LevelDefinition {
     pub initial_preset: PresetId,
     /// Whole seconds allowed per attempt; `None` means the level is untimed.
     pub time_limit_seconds: Option<u32>,
+    /// Looping background track, relative to `assets/`; `None` means silence.
+    pub music_path: Option<String>,
     pub ground_terrain: Vec<GroundTerrain>,
     pub objects: Vec<LevelObject>,
 }
@@ -405,6 +409,14 @@ impl LevelDefinition {
         if goal_count == 0 {
             return Err(fail("map must contain at least one goal"));
         }
+        if let Some(music_path) = &self.music_path {
+            validate_music_path(music_path, &self.source)?;
+            if !Path::new(ASSET_ROOT).join(music_path).is_file() {
+                return Err(fail(&format!(
+                    "music '{music_path}' does not exist below {ASSET_ROOT}/"
+                )));
+            }
+        }
         if !preset_ids.contains(&self.initial_preset.as_str()) {
             return Err(fail(&format!(
                 "unknown initial_preset_id '{}'",
@@ -456,7 +468,13 @@ impl LevelDefinition {
             ));
         }
         if let Some(name) = map.properties.keys().find(|name| {
-            !["level_id", "initial_preset_id", "time_limit_seconds"].contains(&name.as_str())
+            ![
+                "level_id",
+                "initial_preset_id",
+                "time_limit_seconds",
+                "music",
+            ]
+            .contains(&name.as_str())
         }) {
             return Err(format!(
                 "{}: unknown map property '{name}'",
@@ -489,6 +507,7 @@ impl LevelDefinition {
                 ));
             }
         };
+        let music_path = music_property(&map.properties, &map.source.display().to_string())?;
 
         let mut objects = Vec::new();
         let mut ground_terrain = Vec::new();
@@ -680,6 +699,7 @@ impl LevelDefinition {
             tile_size_pixels: UVec2::new(map.tile_width, map.tile_height),
             initial_preset,
             time_limit_seconds,
+            music_path,
             ground_terrain,
             objects,
         })
@@ -849,23 +869,41 @@ fn goal_destination_property(
 }
 
 fn validate_goal_destination(destination: &str, context: &str) -> Result<(), String> {
-    let path = Path::new(destination);
-    if destination.trim().is_empty()
-        || destination.contains('\\')
-        || path.is_absolute()
-        || !path.extension().is_some_and(|extension| extension == "tmx")
-        || path.components().any(|component| {
-            matches!(
-                component,
-                PathComponent::ParentDir | PathComponent::RootDir | PathComponent::Prefix(_)
-            )
-        })
-    {
+    if !is_relative_path_with_extension(destination, "tmx") {
         return Err(format!(
             "{context}: destination must be a relative .tmx path without '..'"
         ));
     }
     Ok(())
+}
+
+fn music_property(properties: &tiled::Properties, context: &str) -> Result<Option<String>, String> {
+    let Some(value) = properties.get("music") else {
+        return Ok(None);
+    };
+    let PropertyValue::StringValue(music) = value else {
+        return Err(format!("{context}: music must be a string"));
+    };
+    validate_music_path(music, context)?;
+    Ok(Some(music.clone()))
+}
+
+fn validate_music_path(music: &str, context: &str) -> Result<(), String> {
+    if music.as_bytes().get(1) == Some(&b':') || !is_relative_path_with_extension(music, "ogg") {
+        return Err(format!(
+            "{context}: music must be an assets-relative .ogg path without backslashes or '..'"
+        ));
+    }
+    Ok(())
+}
+
+fn is_relative_path_with_extension(value: &str, extension: &str) -> bool {
+    let path = Path::new(value);
+    !value.contains('\\')
+        && path.extension().is_some_and(|actual| actual == extension)
+        && path
+            .components()
+            .all(|component| matches!(component, PathComponent::Normal(_) | PathComponent::CurDir))
 }
 
 fn character_property(
@@ -892,10 +930,11 @@ mod tests {
     use std::collections::VecDeque;
 
     use bevy::prelude::Vec2;
+    use bevy_ecs_tiled::tiled::{Properties, PropertyValue};
 
     use super::{
         CollisionGeometry, GroundTerrain, LevelDefinition, LevelObject, LevelRegistry, WorldRect,
-        safe_player_position,
+        music_property, safe_player_position,
     };
     use crate::model::{AbilityKind, CharacterKind, LevelId, StableObjectId};
     use crate::world::terrain::TerrainId;
@@ -1519,5 +1558,79 @@ mod tests {
             error.contains("time_limit_seconds must be a positive integer"),
             "{error}"
         );
+    }
+
+    #[test]
+    fn music_property_is_optional_and_validated() {
+        let silent = LevelDefinition::load("assets/fixtures/level-schema.tmx")
+            .expect("schema fixture should parse");
+        assert_eq!(silent.music_path, None);
+        let mut music =
+            LevelDefinition::load_validated("assets/fixtures/doors.tmx", &[], &["intro_default"])
+                .expect("doors fixture should validate");
+        assert_eq!(
+            music.music_path.as_deref(),
+            Some("audio/forest_frolic_loop.ogg")
+        );
+        music.music_path = Some("../assets/audio/forest_frolic_loop.ogg".into());
+        let error = music.validate(&[], &["intro_default"]).unwrap_err();
+        assert!(
+            error.starts_with(
+                "assets/fixtures/doors.tmx: music must be an assets-relative .ogg path"
+            ),
+            "{error}"
+        );
+
+        let mut properties = Properties::new();
+        properties.insert("music".into(), PropertyValue::IntValue(1));
+        assert_eq!(
+            music_property(&properties, "map.tmx").unwrap_err(),
+            "map.tmx: music must be a string"
+        );
+
+        for bad in [
+            "",
+            "  ",
+            "/audio/track.ogg",
+            "C:/audio/track.ogg",
+            "../track.ogg",
+            "audio/../track.ogg",
+            "audio\\track.ogg",
+            "audio/track.mp3",
+            "audio/track",
+        ] {
+            properties.insert("music".into(), PropertyValue::StringValue(bad.into()));
+            let error = music_property(&properties, "map.tmx").expect_err(bad);
+            assert!(
+                error.starts_with("map.tmx: music must be an assets-relative .ogg path"),
+                "{error}"
+            );
+        }
+    }
+
+    #[test]
+    fn production_maps_set_music_and_missing_music_files_are_rejected() {
+        let features = ["invert_controls", "swap_abilities"];
+        let presets = ["intro_default"];
+        for path in [
+            "assets/levels/level-001.tmx",
+            "assets/levels/level-002.tmx",
+            "assets/levels/level-003.tmx",
+            "assets/levels/level-004.tmx",
+        ] {
+            let level = LevelDefinition::load_validated(path, &features, &presets)
+                .unwrap_or_else(|error| panic!("{error}"));
+            assert_eq!(
+                level.music_path.as_deref(),
+                Some("audio/forest_frolic_loop.ogg"),
+                "{path}"
+            );
+        }
+
+        let path = "assets/fixtures/invalid/missing-music.tmx";
+        let error = LevelDefinition::load_validated(path, &features, &presets)
+            .expect_err("a music file that does not exist must be rejected");
+        assert!(error.contains(path), "{error}");
+        assert!(error.contains("audio/does-not-exist.ogg"), "{error}");
     }
 }

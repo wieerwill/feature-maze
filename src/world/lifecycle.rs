@@ -84,6 +84,13 @@ pub struct LevelLifecycle {
     handle: Option<Handle<TiledMapAsset>>,
 }
 
+impl LevelLifecycle {
+    /// Music path of the loaded level, relative to `assets/`; `None` means silence.
+    pub fn music_path(&self) -> Option<&str> {
+        self.definition.as_ref()?.music_path.as_deref()
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum LevelLoadStatus {
     #[default]
@@ -636,6 +643,49 @@ mod tests {
             terrain_rendering::{TERRAIN_BLEND_RENDER_Z, TERRAIN_RENDER_Z},
         },
     };
+
+    #[test]
+    fn music_selection_follows_the_loaded_level() {
+        use bevy::{
+            asset::AssetPlugin,
+            audio::{AudioLoader, AudioPlayer, AudioSource, GlobalVolume},
+            time::TimeUpdateStrategy,
+        };
+
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default(), StatesPlugin))
+            .init_state::<GameState>()
+            .init_resource::<LevelLifecycle>()
+            .init_resource::<GlobalVolume>()
+            .init_asset::<AudioSource>()
+            .init_asset_loader::<AudioLoader>()
+            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs(1)))
+            .add_plugins(crate::audio::GameplayMusicPlugin);
+
+        let mut switch_level = |path| {
+            let definition = LevelDefinition::load(path).unwrap();
+            app.world_mut()
+                .resource_mut::<NextState<GameState>>()
+                .set(GameState::Loading);
+            app.update();
+            app.world_mut().resource_mut::<LevelLifecycle>().definition = Some(definition);
+            app.world_mut()
+                .resource_mut::<NextState<GameState>>()
+                .set(GameState::Playing);
+            app.update();
+            let world = app.world_mut();
+            world
+                .query_filtered::<Entity, With<AudioPlayer>>()
+                .iter(world)
+                .collect::<Vec<_>>()
+        };
+
+        assert!(switch_level("assets/fixtures/level-schema.tmx").is_empty());
+        let first = switch_level("assets/fixtures/doors.tmx");
+        assert_eq!(first.len(), 1);
+        assert_eq!(switch_level("assets/levels/level-002.tmx"), first);
+        assert!(switch_level("assets/fixtures/level-schema.tmx").is_empty());
+    }
 
     #[test]
     fn destruction_hides_only_the_stones_decoration_tiles() {
