@@ -683,7 +683,12 @@ mod tests {
         assert!(switch_level("assets/fixtures/level-schema.tmx").is_empty());
         let first = switch_level("assets/fixtures/doors.tmx");
         assert_eq!(first.len(), 1);
-        assert_eq!(switch_level("assets/levels/level-002.tmx"), first);
+        assert_eq!(switch_level("assets/levels/level-001.tmx"), first);
+        assert!(
+            switch_level("assets/levels/level-002.tmx")
+                .iter()
+                .any(|entity| !first.contains(entity))
+        );
         assert!(switch_level("assets/fixtures/level-schema.tmx").is_empty());
     }
 

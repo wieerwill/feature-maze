@@ -289,6 +289,9 @@ fn credits_overlay(backdrop: Node, panel: Node) -> impl Bundle {
                     children![
                         label("MUSIC", 16., GOLD),
                         label("Forest Frolic Loop by Kevin MacLeod (CC0)", 18., IVORY),
+                        label("Dirty shoes blues by Loyalty Freak Music (CC0)", 18., IVORY),
+                        label("Breath by HoliznaCC0 (CC0)", 18., IVORY),
+                        label("Make Love by HoliznaCC0 (CC0)", 18., IVORY),
                     ]
                 ),
                 button(MenuCommand::Back, "Back", "Esc  / B")

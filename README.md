@@ -148,11 +148,16 @@ Features act on the semantic output, so they behave the same on every device: mo
 
 ## Credits and background music
 
-Feature Maze was created by Dennis Eisermann and Robert Jeutter. The background music is [Forest Frolic Loop by Kevin MacLeod](https://freepd.cn/music/track/forest-frolic-loop).
+Feature Maze was created by Dennis Eisermann and Robert Jeutter.
 
-`assets/Forest Frolic Loop.m4a` is the supplied source track from [Free Game Assets' CC0 music catalog](https://www.freegameassets.com/music). All four production levels use its Vorbis copy at `assets/audio/forest_frolic_loop.ogg`. Music loops during play and pauses during menus, loading, and pause. When play resumes, an unchanged path keeps its playback position. A different path starts a one-second equal-power crossfade, and a level with no `music` fades the outgoing track to silence. Fades advance in real time during play, so feature slow motion leaves their duration unchanged.
+- Level 1 plays Forest Frolic Loop by Kevin MacLeod. The supplied CC0 source is `assets/Forest Frolic Loop.m4a` and the game uses the Vorbis copy at `assets/audio/forest_frolic_loop.ogg`. [Track](https://freepd.cn/music/track/forest-frolic-loop) · [Free Game Assets' CC0 music catalog](https://www.freegameassets.com/music)
+- Level 2 plays Dirty shoes blues by Loyalty Freak Music under CC0 1.0. The game uses the Vorbis copy at `assets/audio/dirty_shoes_blues.ogg`. [Free Music Archive release](https://freemusicarchive.org/index.php/music/Loyalty_Freak_Music/INSTRUMENTAL_RB_BEATS_TO_SING_OR_RAP_ON) · [Wikimedia Commons audio](https://commons.wikimedia.org/wiki/File:Loyalty_Freak_Music_-_04_-_Dirty_shoes_blues.ogg)
+- Level 3 plays Breath by HoliznaCC0 under CC0 1.0. The game uses the Vorbis copy at `assets/audio/breath.ogg`. [Free Music Archive track](https://freemusicarchive.org/music/holiznacc0/bassic/breath-1/)
+- Level 4 plays Make Love by HoliznaCC0 under CC0 1.0. The game uses the Vorbis copy at `assets/audio/make_love.ogg`. [Free Music Archive track](https://freemusicarchive.org/music/holiznacc0/bassic/make-love/)
 
-For a sound check, run `nix develop -c cargo run`, start a game, and listen through a loop. Pause with Escape and resume with Space to check that playback picks up where it stopped. Reach the next production level and check that the shared track continues from the same position. To check a track change and a fade to silence, link disposable fixture maps with Goal `destination` properties, give consecutive maps different OGG files, then omit `music` on the last map. Start the first fixture with `nix develop -c env FEATURE_LABYRINTH_LEVEL=fixtures/your-music-test.tmx cargo run`. Walk both players into each goal and listen for the overlap and fade to silence. Pause during a fade and resume to check that it picks up where it stopped.
+Music loops during play and pauses during menus, loading, and pause. When play resumes, an unchanged path keeps its playback position. A different path starts a one-second equal-power crossfade, and a level with no `music` fades the outgoing track to silence. Fades advance in real time during play, so feature slow motion leaves their duration unchanged.
+
+For a sound check, run `nix develop -c cargo run` and listen for Dirty shoes blues during level 2, the crossfade to Breath on entry to level 3, and the crossfade to Make Love on entry to level 4. Pause with Escape and resume with Space to check that playback picks up where it stopped. To test a fade to silence, link a disposable fixture with music to one without a `music` property, launch it with `nix develop -c env FEATURE_LABYRINTH_LEVEL=fixtures/your-music-test.tmx cargo run`, and walk both players into the goal. Pause during a fade and resume to check that it picks up where it stopped. Listen through a full loop to check looping.
 
 ## Ability resources
 

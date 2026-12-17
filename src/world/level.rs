@@ -1612,19 +1612,18 @@ mod tests {
     fn production_maps_set_music_and_missing_music_files_are_rejected() {
         let features = ["invert_controls", "swap_abilities"];
         let presets = ["intro_default"];
-        for path in [
-            "assets/levels/level-001.tmx",
-            "assets/levels/level-002.tmx",
-            "assets/levels/level-003.tmx",
-            "assets/levels/level-004.tmx",
+        for (path, music) in [
+            (
+                "assets/levels/level-001.tmx",
+                "audio/forest_frolic_loop.ogg",
+            ),
+            ("assets/levels/level-002.tmx", "audio/dirty_shoes_blues.ogg"),
+            ("assets/levels/level-003.tmx", "audio/breath.ogg"),
+            ("assets/levels/level-004.tmx", "audio/make_love.ogg"),
         ] {
             let level = LevelDefinition::load_validated(path, &features, &presets)
                 .unwrap_or_else(|error| panic!("{error}"));
-            assert_eq!(
-                level.music_path.as_deref(),
-                Some("audio/forest_frolic_loop.ogg"),
-                "{path}"
-            );
+            assert_eq!(level.music_path.as_deref(), Some(music), "{path}");
         }
 
         let path = "assets/fixtures/invalid/missing-music.tmx";
