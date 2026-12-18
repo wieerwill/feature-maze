@@ -1,7 +1,10 @@
 use bevy::prelude::*;
 use bevy_ecs_tiled::prelude::*;
+use std::path::{Component as PathComponent, Path};
 
 use crate::state::GameState;
+
+use self::lifecycle::LevelLifecycleConfig;
 
 pub mod level;
 pub mod lifecycle;
@@ -21,22 +24,55 @@ impl Plugin for WorldPlugin {
             .add_plugins(lifecycle::LevelLifecyclePlugin)
             .add_plugins(terrain::TerrainTextureRegistryPlugin)
             .add_systems(OnEnter(GameState::Loading), unload_lobby_preview)
-            .add_systems(OnEnter(GameState::Lobby), load_default_level_preview);
+            .add_systems(OnEnter(GameState::Lobby), load_lobby_preview);
+
+        if let Ok(asset_path) = std::env::var("FEATURE_LABYRINTH_LEVEL") {
+            let mut config = app.world_mut().resource_mut::<LevelLifecycleConfig>();
+            if select_starting_level(&mut config, &asset_path) {
+                info!("Starting with Tiled level {asset_path}");
+            } else {
+                warn!("Ignoring invalid FEATURE_LABYRINTH_LEVEL path: {asset_path}");
+            }
+        }
     }
+}
+
+fn select_starting_level(config: &mut LevelLifecycleConfig, asset_path: &str) -> bool {
+    let path = Path::new(asset_path);
+    let in_level_directory =
+        path.starts_with("levels") || (cfg!(debug_assertions) && path.starts_with("fixtures"));
+    let definition_path = Path::new("assets").join(path);
+    if !in_level_directory
+        || path.extension().is_none_or(|extension| extension != "tmx")
+        || !path
+            .components()
+            .all(|component| matches!(component, PathComponent::Normal(_)))
+        || !definition_path.is_file()
+    {
+        return false;
+    }
+
+    config.asset_path = asset_path.to_owned();
+    config.definition_path = definition_path.to_string_lossy().into_owned();
+    true
 }
 
 #[derive(Component)]
 struct LobbyPreview;
 
-fn load_default_level_preview(mut commands: Commands, asset_server: Res<AssetServer>) {
+fn load_lobby_preview(
+    mut commands: Commands,
+    asset_server: Res<AssetServer>,
+    config: Res<LevelLifecycleConfig>,
+) {
     commands
         .spawn((
             LobbyPreview,
-            Name::new("Default level preview"),
-            TiledMap(asset_server.load(DEFAULT_LEVEL_ASSET_PATH)),
+            Name::new("Lobby level preview"),
+            TiledMap(asset_server.load(config.asset_path.clone())),
             TilemapAnchor::Center,
         ))
-        .observe(log_default_level_loaded);
+        .observe(log_lobby_preview_loaded);
 }
 
 fn unload_lobby_preview(mut commands: Commands, previews: Query<Entity, With<LobbyPreview>>) {
@@ -45,8 +81,8 @@ fn unload_lobby_preview(mut commands: Commands, previews: Query<Entity, With<Lob
     }
 }
 
-fn log_default_level_loaded(_: On<TiledEvent<MapCreated>>) {
-    info!("Loaded default Tiled level preview");
+fn log_lobby_preview_loaded(_: On<TiledEvent<MapCreated>>) {
+    info!("Loaded Tiled level preview");
 }
 
 #[cfg(test)]
@@ -55,11 +91,44 @@ mod tests {
     use bevy_ecs_tiled::tiled::Loader;
 
     use super::{
-        DEFAULT_LEVEL_ASSET_PATH, DEFAULT_LEVEL_DEFINITION_PATH, LobbyPreview, unload_lobby_preview,
+        DEFAULT_LEVEL_ASSET_PATH, DEFAULT_LEVEL_DEFINITION_PATH, LevelLifecycleConfig,
+        LobbyPreview, select_starting_level, unload_lobby_preview,
     };
     use crate::state::{GameFlowPlugin, GameState};
 
     const TEST_LEVEL_PATH: &str = "assets/levels/level-001.tmx";
+
+    #[test]
+    fn starting_level_points_both_loaders_at_the_selected_map() {
+        let mut config = LevelLifecycleConfig::default();
+        assert!(select_starting_level(&mut config, "levels/level-003.tmx"));
+        assert_eq!(config.asset_path, "levels/level-003.tmx");
+        assert_eq!(config.definition_path, "assets/levels/level-003.tmx");
+    }
+
+    #[test]
+    fn invalid_starting_levels_leave_the_default_selected() {
+        let mut config = LevelLifecycleConfig::default();
+        for path in [
+            "levels/level-000.tmx",
+            "fixtures/../levels/level-001.tmx",
+            "assets/levels/level-001.tmx",
+            "fixtures/starter.png",
+        ] {
+            assert!(!select_starting_level(&mut config, path), "{path}");
+        }
+        assert_eq!(config.asset_path, DEFAULT_LEVEL_ASSET_PATH);
+        assert_eq!(config.definition_path, DEFAULT_LEVEL_DEFINITION_PATH);
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    fn starting_level_can_select_a_debug_fixture() {
+        let mut config = LevelLifecycleConfig::default();
+        assert!(select_starting_level(&mut config, "fixtures/doors.tmx"));
+        assert_eq!(config.asset_path, "fixtures/doors.tmx");
+        assert_eq!(config.definition_path, "assets/fixtures/doors.tmx");
+    }
 
     #[test]
     fn default_gameplay_level_points_at_level_001() {

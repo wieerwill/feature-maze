@@ -20,6 +20,18 @@ Run `nix develop -c cargo run`. The start menu keeps both players’ assignments
 
 For a menu check, try Start before joining, then join with both gamepads without selecting a mode. Test each layout. Disconnect a joined pad and confirm Start stays unavailable until a replacement joins. Open Credits and check that setup stays unchanged and Escape closes the overlay. Start with the mouse, keyboard and controller in separate runs. Check that the menu disappears during loading and the gameplay HUD appears in play. Inspect the menu at 720p, 1080p, 4:3 and ultrawide.
 
+### Start at a specific level
+
+Run `just level 3` inside the Nix shell to play Level 3 without completing earlier levels. The equivalent command from the repository root is shown below.
+
+```bash
+nix develop -c just level 3
+```
+
+Check that the menu previews Level 3, then press 3 for shared keyboard and Space to start. Both characters should spawn in Level 3. Run `just run` for the usual Level 1 start.
+
+The recipe checks that the map exists before starting the game. It sets `FEATURE_LABYRINTH_LEVEL=levels/level-003.tmx` for this run only. If you set the variable directly, use a TMX path relative to `assets/`. An unsupported or missing path logs a warning and uses Level 1.
+
 ## Game design and MVP scope
 
 Two players traverse a forest from south to north. Surprise, confusion and comic relief arise when a visible feature changes their controls and exchanges their abilities. Both must cooperate to finish. Target level duration is 30–120 seconds. MVP: one manually authored Tiled level, primitive visuals, two players, collision, shared camera, mana/projectiles, colored barriers, character-exclusive paths, one-shot traps, interactive checkpoints, feature feedback, HUD, goal and reset. No enemies, hazards causing death, highscore, final art or audio are required for MVP. Checkpoint activation is required now; full death/restore is a later milestone.
@@ -111,7 +123,7 @@ Every production level also loads the regular `ancient-courtyard-001` atlas as a
 
 ### Terrain previews and diagnostics
 
-The generated per-terrain previews and Tiled brush show the stable semantic IDs in their filenames and `terrain_id` properties. Open representative test maps in Tiled with `nix develop .#assets -c tiled assets/fixtures/terrain-junctions.tmx` or `nix develop .#assets -c tiled assets/fixtures/terrain-shoreline.tmx`. To inspect rendered terrain in the game, run `nix develop -c just terrain-preview`; this loads the validated all-terrain schema fixture. The debug selector accepts existing `.tmx` files below `assets/fixtures/` only, and the game still validates their gameplay schema. Production maps are not changed.
+The generated per-terrain previews and Tiled brush show the stable semantic IDs in their filenames and `terrain_id` properties. Open representative test maps in Tiled with `nix develop .#assets -c tiled assets/fixtures/terrain-junctions.tmx` or `nix develop .#assets -c tiled assets/fixtures/terrain-shoreline.tmx`. To inspect rendered terrain in the game, run `nix develop -c just terrain-preview`; this loads the validated all-terrain schema fixture. Debug builds also accept existing `.tmx` files below `assets/fixtures/` through the same launch setting. The game validates the map before play. Production maps are not changed.
 
 In a debug build, F4 cycles through textured terrain, dominant semantic IDs, the selected blend-weight channel, and flat semantic colors. F5 advances the selected channel through the stable `TerrainId` order: grass, mossy_grass, dark_grass, mud, water, dirt, bog, leaf_litter, lichen, mixed_ground. The selected ID and view are logged to the console. Flat colors use the registered Wang palette, so they can be compared directly with textured terrain. F3 continues to show gameplay collision geometry. Release builds expose no diagnostic controls and keep textured rendering.
 
