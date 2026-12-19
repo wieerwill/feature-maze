@@ -22,6 +22,12 @@ Run `nix develop -c cargo run`. The start menu keeps both players’ assignments
 
 For a menu check, try Start before joining, then join with both gamepads without selecting a mode. Test each layout. Disconnect a joined pad and confirm Start stays unavailable until a replacement joins. Open Credits and check that setup stays unchanged and Escape closes the overlay. Start with the mouse, keyboard and controller in separate runs. Check that the menu disappears during loading and the gameplay HUD appears in play. Inspect the menu at 720p, 1080p, 4:3 and ultrawide.
 
+### Compare run times
+
+The top-right HUD shows **COUNTDOWN** for the time left on timed levels and **TOTAL** for elapsed time across all levels. TOTAL counts real play time, including slow motion and failed attempts. It stops during pauses and loading. The completion screen keeps the final total visible so you can compare runs. Restarting the game or returning to the lobby clears it.
+
+Run `nix develop -c cargo run`, press 3 and then Space. Pause with Escape and check that both clocks freeze. Resume with Space. Finish a level or let COUNTDOWN run out and check that COUNTDOWN resets while TOTAL continues. Press R to start again at Level 1 with TOTAL at 0:00.
+
 ### Pause menu
 
 Press Escape or Start during play. Pause and bound gamepad loss take priority over goal completion, timeout, restart and debug reset on the same frame. The game and countdown freeze behind a compact panel that uses the start menu’s buttons. Click Resume or press Space or Start once both players have released movement and cast controls. On desktop, click Quit or press Escape or Select to exit the game.

@@ -205,6 +205,7 @@ mod tests {
             DeviceBinding, LobbyAssignments, LobbyMode,
             test_support::{connect_gamepad, input_app, set_button},
         },
+        level_timer::RunTimer,
         model::PlayerId,
         state::GameState,
         world::lifecycle::LevelLifecycleConfig,
@@ -487,8 +488,10 @@ mod tests {
                 app.world().resource::<NextState<GameState>>(),
                 NextState::Unchanged
             ));
+            app.world_mut().resource_mut::<RunTimer>().elapsed = std::time::Duration::from_secs(75);
             press_key(&mut app, KeyCode::KeyR);
             app.update();
+            assert!(app.world().resource::<RunTimer>().elapsed.is_zero());
             assert_eq!(
                 *app.world().resource::<State<GameState>>().get(),
                 GameState::Loading

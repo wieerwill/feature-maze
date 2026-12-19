@@ -7,7 +7,7 @@ use bevy::prelude::*;
 use crate::{
     abilities::AbilityResources,
     input::{DeviceBinding, InputMappings, LobbyAssignments, MovementTransform},
-    level_timer::LevelTimer,
+    level_timer::{LevelTimer, RunTimer},
     model::{AbilityKind, AbilitySlot, AbilitySlots, CharacterKind, PlayerId, PlayerIdentity},
     state::{GameState, GameplaySet},
 };
@@ -21,10 +21,13 @@ const TIMER_WARNING_SECONDS: f32 = 10.0;
 struct PlayerHud;
 
 #[derive(Component)]
-struct LevelTimerPanel;
+struct TimerPanel;
 
 #[derive(Component)]
 struct LevelTimerText;
+
+#[derive(Component)]
+struct RunTimerText;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum HudLineKind {
@@ -50,8 +53,14 @@ pub struct HudPlugin;
 impl Plugin for HudPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<LevelTimer>()
-            .add_systems(Startup, (spawn_player_huds, spawn_level_timer_hud))
-            .add_systems(Update, (update_hud_visibility, update_level_timer_hud))
+            .add_systems(Startup, (spawn_player_huds, spawn_timer_hud))
+            .add_systems(
+                Update,
+                (
+                    update_hud_visibility,
+                    update_timer_hud.after(GameplaySet::AbilityResolution),
+                ),
+            )
             .add_systems(
                 Update,
                 update_player_huds
@@ -61,54 +70,82 @@ impl Plugin for HudPlugin {
     }
 }
 
-fn spawn_level_timer_hud(mut commands: Commands) {
+fn spawn_timer_hud(mut commands: Commands) {
     commands.spawn((
-        Name::new("level timer HUD"),
-        LevelTimerPanel,
+        Name::new("timer HUD"),
+        TimerPanel,
         Node {
             position_type: PositionType::Absolute,
             right: percent(HUD_PANEL_MARGIN_PERCENT),
             top: percent(HUD_PANEL_MARGIN_PERCENT),
+            flex_direction: FlexDirection::Column,
+            align_items: AlignItems::FlexEnd,
             padding: UiRect::axes(px(12), px(6)),
             ..default()
         },
         BackgroundColor(Color::srgba(0.05, 0.07, 0.08, 0.92)),
         Visibility::Hidden,
         ZIndex(100),
-        children![(
-            LevelTimerText,
-            Text::new("TIME 0:00"),
-            TextFont::from_font_size(22.0),
-            TextColor(Color::srgb(0.96, 0.96, 0.9)),
-        )],
+        children![
+            (
+                LevelTimerText,
+                Text::new("COUNTDOWN 0:00"),
+                TextFont::from_font_size(22.0),
+                TextColor(Color::srgb(0.96, 0.96, 0.9)),
+            ),
+            (
+                RunTimerText,
+                Text::new("TOTAL 0:00"),
+                TextFont::from_font_size(22.0),
+                TextColor(Color::srgb(0.96, 0.96, 0.9)),
+            ),
+        ],
     ));
 }
 
-fn update_level_timer_hud(
+fn update_timer_hud(
     state: Res<State<GameState>>,
     timer: Res<LevelTimer>,
-    mut panel: Single<&mut Visibility, With<LevelTimerPanel>>,
-    mut text: Single<(&mut Text, &mut TextColor), With<LevelTimerText>>,
+    run: Res<RunTimer>,
+    mut panel: Single<&mut Visibility, With<TimerPanel>>,
+    mut countdown: Single<(&mut Node, &mut Text, &mut TextColor), With<LevelTimerText>>,
+    mut total: Single<&mut Text, (With<RunTimerText>, Without<LevelTimerText>)>,
 ) {
-    let remaining = timer
-        .remaining_seconds()
-        .filter(|_| matches!(*state.get(), GameState::Playing | GameState::Paused));
-    let Some(remaining) = remaining else {
+    if !matches!(*state.get(), GameState::Playing | GameState::Paused) {
         **panel = Visibility::Hidden;
         return;
-    };
+    }
     **panel = Visibility::Visible;
-    *text.0 = Text::new(format_time(remaining));
-    *text.1 = TextColor(if remaining <= TIMER_WARNING_SECONDS {
+    total.set_if_neq(Text::new(format_total(run.elapsed.as_secs())));
+    let Some(remaining) = timer.remaining_seconds() else {
+        countdown.0.display = Display::None;
+        return;
+    };
+    countdown.0.display = Display::Flex;
+    countdown.1.set_if_neq(Text::new(format_time(remaining)));
+    *countdown.2 = TextColor(if remaining <= TIMER_WARNING_SECONDS {
         Color::srgb(1.0, 0.35, 0.3)
     } else {
         Color::srgb(0.96, 0.96, 0.9)
     });
 }
 
+pub(crate) fn format_total(seconds: u64) -> String {
+    if seconds >= 3600 {
+        format!(
+            "TOTAL {}:{:02}:{:02}",
+            seconds / 3600,
+            seconds / 60 % 60,
+            seconds % 60
+        )
+    } else {
+        format!("TOTAL {}:{:02}", seconds / 60, seconds % 60)
+    }
+}
+
 fn format_time(remaining_seconds: f32) -> String {
     let seconds = remaining_seconds.ceil() as u32;
-    format!("TIME {}:{:02}", seconds / 60, seconds % 60)
+    format!("COUNTDOWN {}:{:02}", seconds / 60, seconds % 60)
 }
 
 fn spawn_player_huds(mut commands: Commands) {
@@ -376,11 +413,19 @@ mod tests {
     }
 
     #[test]
+    fn total_time_shows_hours_only_when_needed() {
+        assert_eq!(super::format_total(0), "TOTAL 0:00");
+        assert_eq!(super::format_total(3599), "TOTAL 59:59");
+        assert_eq!(super::format_total(3600), "TOTAL 1:00:00");
+        assert_eq!(super::format_total(3723), "TOTAL 1:02:03");
+    }
+
+    #[test]
     fn timer_text_rounds_up_to_whole_seconds() {
-        assert_eq!(format_time(90.0), "TIME 1:30");
-        assert_eq!(format_time(61.2), "TIME 1:02");
-        assert_eq!(format_time(0.3), "TIME 0:01");
-        assert_eq!(format_time(0.0), "TIME 0:00");
+        assert_eq!(format_time(90.0), "COUNTDOWN 1:30");
+        assert_eq!(format_time(61.2), "COUNTDOWN 1:02");
+        assert_eq!(format_time(0.3), "COUNTDOWN 0:01");
+        assert_eq!(format_time(0.0), "COUNTDOWN 0:00");
     }
 
     #[test]

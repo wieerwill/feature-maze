@@ -7,6 +7,7 @@ use super::{
     menu::{MenuActions, MenuCommand},
 };
 use crate::{
+    level_timer::RunTimer,
     state::{GameState, GameplayUpdate, no_pause_pending},
     world::lifecycle::LevelLifecycleConfig,
 };
@@ -94,19 +95,22 @@ fn restart_with_keyboard(
     menu: MenuActions,
     state: Res<State<GameState>>,
     mut level: ResMut<LevelLifecycleConfig>,
+    mut run: ResMut<RunTimer>,
     mut next_state: ResMut<NextState<GameState>>,
 ) {
     if menu.pressed(MenuCommand::Restart) {
-        restart_game(*state.get(), &mut level, &mut next_state);
+        restart_game(*state.get(), &mut level, &mut run, &mut next_state);
     }
 }
 
 fn restart_game(
     state: GameState,
     level: &mut LevelLifecycleConfig,
+    run: &mut RunTimer,
     next: &mut NextState<GameState>,
 ) {
     level.reset_to_first_level();
+    *run = RunTimer::default();
     state.request_transition(GameState::Loading, next);
 }
 
@@ -115,6 +119,7 @@ fn handle_paused_input(
     mut menu: MenuActions,
     mut input: GameplayInput,
     mut level: ResMut<LevelLifecycleConfig>,
+    mut run: ResMut<RunTimer>,
     mut controls: PauseControls,
     mut next_state: ResMut<NextState<GameState>>,
 ) {
@@ -134,7 +139,7 @@ fn handle_paused_input(
         return;
     }
     if pressed(MenuCommand::Restart) || pressed(MenuCommand::RestartFromPause) {
-        restart_game(GameState::Paused, &mut level, &mut next_state);
+        restart_game(GameState::Paused, &mut level, &mut run, &mut next_state);
     } else if pressed(MenuCommand::Confirm) {
         input.clear_until_neutral();
         GameState::Paused.request_transition(GameState::Playing, &mut next_state);

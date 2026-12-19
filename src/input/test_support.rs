@@ -18,6 +18,7 @@ pub(crate) fn input_app() -> App {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, StatesPlugin, InputPlugin))
         .add_plugins(GameFlowPlugin)
+        .init_resource::<crate::level_timer::RunTimer>()
         .init_resource::<LevelLifecycleConfig>()
         .insert_resource(GameTuning::default())
         .add_plugins(LobbyPlugin);
