@@ -23,7 +23,7 @@ impl GameState {
                 | (Self::Playing, Self::Complete)
                 | (Self::Playing | Self::Paused | Self::Complete, Self::Loading)
                 | (Self::Paused, Self::Playing)
-                | (Self::Complete, Self::Lobby)
+                | (Self::Paused | Self::Complete, Self::Lobby)
         )
     }
 
@@ -52,25 +52,40 @@ pub enum GameplaySet {
     CameraAndHud,
 }
 
+/// State transitions apply next frame, so a pause request must stop this update too.
+#[derive(SystemSet, Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub(crate) struct GameplayUpdate;
+
+pub(crate) fn no_pause_pending(next: Res<NextState<GameState>>) -> bool {
+    !matches!(*next, NextState::Pending(GameState::Paused))
+}
+
 pub struct GameFlowPlugin;
 
 impl Plugin for GameFlowPlugin {
     fn build(&self, app: &mut App) {
-        app.init_state::<GameState>().configure_sets(
-            Update,
-            (
-                GameplaySet::DeviceSampling,
-                GameplaySet::InputMapping,
-                GameplaySet::MovementAndCollision,
-                GameplaySet::InteractionsAndTriggerCollection,
-                GameplaySet::FeatureApplication,
-                GameplaySet::AbilityResolution,
-                GameplaySet::GoalEvaluation,
-                GameplaySet::CameraAndHud,
+        app.init_state::<GameState>()
+            .configure_sets(
+                Update,
+                GameplayUpdate
+                    .run_if(in_state(GameState::Playing))
+                    .run_if(no_pause_pending),
             )
-                .chain()
-                .run_if(in_state(GameState::Playing)),
-        );
+            .configure_sets(
+                Update,
+                (
+                    GameplaySet::DeviceSampling,
+                    GameplaySet::InputMapping,
+                    GameplaySet::MovementAndCollision,
+                    GameplaySet::InteractionsAndTriggerCollection,
+                    GameplaySet::FeatureApplication,
+                    GameplaySet::AbilityResolution,
+                    GameplaySet::GoalEvaluation,
+                    GameplaySet::CameraAndHud,
+                )
+                    .chain()
+                    .in_set(GameplayUpdate),
+            );
     }
 }
 
@@ -146,8 +161,30 @@ mod tests {
         assert!(GameState::Paused.can_transition_to(GameState::Loading));
         assert!(GameState::Complete.can_transition_to(GameState::Loading));
         assert!(GameState::Complete.can_transition_to(GameState::Lobby));
+        assert!(GameState::Paused.can_transition_to(GameState::Lobby));
         assert!(!GameState::Lobby.can_transition_to(GameState::Playing));
         assert!(!GameState::Paused.can_transition_to(GameState::Complete));
+    }
+
+    #[test]
+    fn pause_requested_before_sampling_skips_every_gameplay_phase() {
+        let mut app = test_app();
+        app.add_systems(
+            Update,
+            (|mut next: ResMut<NextState<GameState>>| {
+                next.set(GameState::Paused);
+            })
+            .before(GameplayUpdate),
+        );
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Playing);
+        app.update();
+        assert_eq!(
+            *app.world().resource::<State<GameState>>().get(),
+            GameState::Playing
+        );
+        assert!(app.world().resource::<RunLog>().0.is_empty());
     }
 
     #[test]

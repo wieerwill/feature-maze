@@ -66,17 +66,15 @@ impl Plugin for AbilityPlugin {
         app.init_resource::<SemanticActionBuffer>()
             .add_systems(
                 Update,
-                advance_player_ability_resources
-                    .after(GameplaySet::FeatureApplication)
-                    .before(GameplaySet::AbilityResolution)
-                    .run_if(in_state(GameState::Playing)),
-            )
-            .add_systems(
-                Update,
-                (advance_projectiles, resolve_cast_intents)
+                (
+                    advance_player_ability_resources,
+                    advance_projectiles,
+                    resolve_cast_intents,
+                )
                     .chain()
                     .in_set(GameplaySet::AbilityResolution),
             )
+            .add_systems(OnEnter(GameState::Lobby), clear_projectiles)
             .add_systems(OnEnter(GameState::Complete), clear_projectiles)
             .add_systems(OnEnter(GameState::Loading), clear_projectiles);
     }

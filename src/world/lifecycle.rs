@@ -129,6 +129,13 @@ impl Plugin for LevelLifecyclePlugin {
                     .after(TiledPostUpdateSystems::SyncRender)
                     .run_if(in_state(GameState::Playing)),
             )
+            .add_systems(
+                OnTransition {
+                    exited: GameState::Paused,
+                    entered: GameState::Lobby,
+                },
+                (reset_config_to_first_level, unload_level),
+            )
             .add_systems(OnEnter(GameState::Complete), reset_config_to_first_level)
             .add_systems(OnEnter(GameState::Complete), unload_level);
     }
@@ -599,7 +606,6 @@ mod tests {
     use bevy::{
         app::AppExit,
         ecs::system::{RunSystemOnce, SystemParam},
-        input::gamepad::GamepadConnectionEvent,
         input::mouse::MouseScrollPixelsPerLine,
         prelude::*,
         state::app::StatesPlugin,
@@ -626,6 +632,7 @@ mod tests {
             ActionEdge, InputGate, InputMappings, LobbyAssignments, LobbyMode, LobbyPlugin,
             MovementTransform, SemanticAction, SemanticActionBuffer,
         },
+        level_timer::{LevelTimer, LevelTimerPlugin},
         model::{
             AbilityKind, AbilitySlot, AbilitySlots, CharacterKind, GameTuning, LevelId, PlayerId,
             StableObjectId,
@@ -808,12 +815,12 @@ mod tests {
     fn reset_from_debug_key(app: &mut App) {
         app.world_mut()
             .resource_mut::<ButtonInput<KeyCode>>()
-            .press(KeyCode::KeyR);
+            .press(KeyCode::F6);
         app.update();
         app.update();
         app.world_mut()
             .resource_mut::<ButtonInput<KeyCode>>()
-            .reset(KeyCode::KeyR);
+            .reset(KeyCode::F6);
         app.world_mut()
             .resource_mut::<NextState<GameState>>()
             .set(GameState::Playing);
@@ -849,12 +856,12 @@ mod tests {
             .init_resource::<ButtonInput<KeyCode>>()
             .init_resource::<MouseScrollPixelsPerLine>()
             .add_message::<AppExit>()
-            .add_message::<GamepadConnectionEvent>()
             .add_plugins(LobbyPlugin)
             .add_plugins(AbilityPlugin)
             .add_plugins(FeaturePlugin)
             .add_plugins(CheckpointPlugin)
             .add_plugins(SlowMotionPlugin)
+            .add_plugins(LevelTimerPlugin)
             .add_plugins(GoalPlugin)
             .add_plugins(HudPlugin)
             .add_plugins(DebugPlugin)
@@ -947,6 +954,88 @@ mod tests {
                 Visibility::Visible,
             ));
         }
+    }
+
+    #[test]
+    fn pause_freezes_the_request_frame_even_at_the_goal_and_timer_deadline() {
+        let (mut app, definition) = m2_fixture_test_app(LevelLifecycleConfig::default());
+        let goal = definition
+            .objects
+            .iter()
+            .find_map(|object| match object {
+                LevelObject::Goal { bounds, .. } => Some((bounds.min + bounds.max) / 2.),
+                _ => None,
+            })
+            .unwrap();
+        for player in PlayerId::ALL {
+            set_fixture_player_position(&mut app, player, goal);
+        }
+        let witch = fixture_player_entity(&mut app, PlayerId::One);
+        let world = app.world_mut();
+        world
+            .get_mut::<AbilityResources>(witch)
+            .unwrap()
+            .mana_percent = 50.;
+        world.resource_mut::<LevelTimer>().start(Some(1));
+        world
+            .resource_mut::<Time<Real>>()
+            .advance_by(Duration::from_secs(1));
+        let mut keys = world.resource_mut::<ButtonInput<KeyCode>>();
+        for key in [KeyCode::Escape, KeyCode::F6, KeyCode::KeyW, KeyCode::KeyF] {
+            keys.press(key);
+        }
+        set_frame_delta(&mut app, Duration::from_secs(1));
+
+        let world = app.world_mut();
+        assert!(matches!(
+            world.resource::<NextState<GameState>>(),
+            NextState::Pending(GameState::Paused)
+        ));
+        assert_eq!(world.resource::<LevelTimer>().remaining_seconds(), Some(1.));
+        assert_eq!(
+            world.resource::<LevelLifecycleConfig>().asset_path,
+            DEFAULT_LEVEL_ASSET_PATH
+        );
+        assert_eq!(
+            world.get::<AbilityResources>(witch).unwrap().mana_percent,
+            50.
+        );
+        assert_eq!(world.query::<&Projectile>().iter(world).count(), 0);
+        assert_eq!(
+            world
+                .resource::<crate::input::RawMovementIntent>()
+                .get(PlayerId::One),
+            Vec2::ZERO
+        );
+    }
+
+    #[test]
+    fn returning_from_pause_unloads_the_run_before_the_lobby_preview() {
+        let mut app = App::new();
+        app.add_plugins((StatesPlugin, GameFlowPlugin, super::LevelLifecyclePlugin));
+        app.world_mut()
+            .resource_mut::<LevelLifecycleConfig>()
+            .select_destination("level-003.tmx");
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Paused);
+        app.update();
+        let player = app.world_mut().spawn(LevelOwned).id();
+        app.world_mut().resource_mut::<LevelLifecycle>().status = LevelLoadStatus::Ready;
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Lobby);
+        app.update();
+
+        assert!(app.world().get_entity(player).is_err());
+        assert_eq!(
+            app.world().resource::<LevelLifecycle>().status,
+            LevelLoadStatus::Idle
+        );
+        assert_eq!(
+            app.world().resource::<LevelLifecycleConfig>().asset_path,
+            DEFAULT_LEVEL_ASSET_PATH
+        );
     }
 
     #[test]

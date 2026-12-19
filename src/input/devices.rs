@@ -44,7 +44,7 @@ pub(super) fn input_plugin(app: &mut App) {
         .add_input_context::<PlayerControls>()
         .add_input_context::<GamepadJoinPad>()
         .add_observer(spawn_gamepad_join_pad)
-        .add_observer(despawn_gamepad_join_pad)
+        .add_observer(handle_gamepad_removal)
         .add_systems(Startup, spawn_player_controls)
         .add_systems(Update, rebuild_changed_player_bindings);
 }
@@ -62,7 +62,7 @@ fn spawn_player_controls(mut commands: Commands) {
     }
 }
 
-fn rebuild_changed_player_bindings(
+pub(super) fn rebuild_changed_player_bindings(
     mut commands: Commands,
     assignments: Res<LobbyAssignments>,
     tuning: Res<GameTuning>,
@@ -204,11 +204,14 @@ fn spawn_gamepad_join_pad(connected: On<Add<Gamepad>>, mut commands: Commands) {
     commands.spawn((BindingOf(join), Binding::from(GamepadButton::South)));
 }
 
-fn despawn_gamepad_join_pad(
+fn handle_gamepad_removal(
     disconnected: On<Remove<Gamepad>>,
     mut commands: Commands,
     pads: Query<(Entity, &GamepadJoinPad)>,
+    mut assignments: ResMut<LobbyAssignments>,
 ) {
+    // Keep the slot vacant even if the device disappears while a level loads.
+    assignments.unbind_gamepad(disconnected.entity);
     for (pad, join_pad) in &pads {
         if join_pad.0 == disconnected.entity {
             commands.entity(pad).despawn();

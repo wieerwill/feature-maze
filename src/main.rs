@@ -49,6 +49,6 @@ fn main() {
         .add_plugins(level_timer::LevelTimerPlugin)
         .add_plugins(goal::GoalPlugin)
         .add_plugins(ui::HudPlugin)
-        .add_plugins(ui::start_menu::plugin)
+        .add_plugins(ui::menus)
         .run();
 }

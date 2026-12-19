@@ -2,7 +2,7 @@ use super::LobbyMode;
 use bevy::{ecs::system::SystemParam, prelude::*};
 use bevy_enhanced_input::prelude::*;
 
-/// Commands that are not tied to a character: lobby mode, start/resume, pause, quit.
+/// Menu commands shared by both players.
 #[derive(Component, Message, Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum MenuCommand {
     SelectMode(LobbyMode),
@@ -10,6 +10,9 @@ pub(crate) enum MenuCommand {
     Credits,
     Back,
     Pause,
+    Restart,
+    RestartFromPause,
+    ReturnToLobby,
     Quit,
 }
 
@@ -44,6 +47,14 @@ struct CloseCredits;
 #[derive(InputAction)]
 #[action_output(bool)]
 pub(super) struct PauseGame;
+
+#[derive(InputAction)]
+#[action_output(bool)]
+struct RestartGame;
+
+#[derive(InputAction)]
+#[action_output(bool)]
+struct ReturnToLobby;
 
 #[derive(InputAction)]
 #[action_output(bool)]
@@ -107,6 +118,20 @@ fn spawn_menu_controls(mut commands: Commands) {
         KeyCode::Escape,
         GamepadButton::Start,
     );
+    // Only the keyboard shortcut can restart during active play.
+    for (command, binding) in [
+        (MenuCommand::Restart, Binding::from(KeyCode::KeyR)),
+        (MenuCommand::RestartFromPause, GamepadButton::West.into()),
+    ] {
+        spawn_bound_command::<RestartGame>(&mut commands, context, command, [binding]);
+    }
+    spawn_command::<ReturnToLobby>(
+        &mut commands,
+        context,
+        MenuCommand::ReturnToLobby,
+        KeyCode::KeyL,
+        GamepadButton::East,
+    );
     spawn_command::<QuitGame>(
         &mut commands,
         context,
@@ -123,6 +148,15 @@ fn spawn_command<A: InputAction>(
     key: KeyCode,
     button: GamepadButton,
 ) {
+    spawn_bound_command::<A>(commands, context, command, [key.into(), button.into()]);
+}
+
+fn spawn_bound_command<A: InputAction>(
+    commands: &mut Commands,
+    context: Entity,
+    command: MenuCommand,
+    bindings: impl IntoIterator<Item = Binding>,
+) {
     let action = commands
         .spawn((
             ActionOf::<MenuControls>::new(context),
@@ -130,7 +164,7 @@ fn spawn_command<A: InputAction>(
             command,
         ))
         .id();
-    for binding in [Binding::from(key), button.into()] {
+    for binding in bindings {
         commands.spawn((BindingOf(action), binding));
     }
 }
@@ -139,9 +173,16 @@ fn spawn_command<A: InputAction>(
 #[derive(SystemParam)]
 pub(super) struct MenuActions<'w, 's> {
     commands: Query<'w, 's, (&'static MenuCommand, &'static ActionEvents)>,
+    clicks: MessageReader<'w, 's, MenuCommand>,
 }
 
 impl MenuActions<'_, '_> {
+    /// Consume every click, keeping only the last one alongside fresh shortcuts.
+    pub(super) fn read(&mut self) -> impl Fn(MenuCommand) -> bool + '_ {
+        let click = self.clicks.read().last().copied();
+        move |command| click == Some(command) || self.pressed(command)
+    }
+
     pub(super) fn pressed(&self, command: MenuCommand) -> bool {
         self.commands.iter().any(|(candidate, events)| {
             *candidate == command && events.contains(ActionEvents::START)
@@ -166,6 +207,7 @@ mod tests {
         },
         model::PlayerId,
         state::GameState,
+        world::lifecycle::LevelLifecycleConfig,
     };
 
     fn pressed(app: &mut App, command: MenuCommand) -> bool {
@@ -205,6 +247,8 @@ mod tests {
                 vec![MenuCommand::SelectMode(LobbyMode::TwoKeyboards)],
             ),
             (KeyCode::Space, vec![MenuCommand::Confirm]),
+            (KeyCode::KeyR, vec![MenuCommand::Restart]),
+            (KeyCode::KeyL, vec![MenuCommand::ReturnToLobby]),
             (KeyCode::KeyC, vec![MenuCommand::Credits]),
             (
                 KeyCode::Escape,
@@ -256,8 +300,12 @@ mod tests {
                 vec![MenuCommand::Confirm, MenuCommand::Pause],
             ),
             (GamepadButton::Select, vec![MenuCommand::Quit]),
+            (GamepadButton::West, vec![MenuCommand::RestartFromPause]),
             (GamepadButton::North, vec![MenuCommand::Credits]),
-            (GamepadButton::East, vec![MenuCommand::Back]),
+            (
+                GamepadButton::East,
+                vec![MenuCommand::Back, MenuCommand::ReturnToLobby],
+            ),
         ];
         for (button, expected) in cases {
             let mut app = input_app();
@@ -420,6 +468,53 @@ mod tests {
             *app.world().resource::<NextState<GameState>>(),
             NextState::Unchanged
         ));
+    }
+
+    #[test]
+    fn r_restarts_at_level_one_during_play_pause_and_completion() {
+        for state in [GameState::Playing, GameState::Paused, GameState::Complete] {
+            let mut app = input_app();
+            press_key(&mut app, KeyCode::Digit3);
+            app.world_mut()
+                .resource_mut::<LevelLifecycleConfig>()
+                .select_destination("level-003.tmx");
+            app.world_mut()
+                .resource_mut::<NextState<GameState>>()
+                .set(state);
+            app.update();
+            press_key(&mut app, KeyCode::KeyN);
+            assert!(matches!(
+                app.world().resource::<NextState<GameState>>(),
+                NextState::Unchanged
+            ));
+            press_key(&mut app, KeyCode::KeyR);
+            app.update();
+            assert_eq!(
+                *app.world().resource::<State<GameState>>().get(),
+                GameState::Loading
+            );
+            assert_eq!(
+                app.world().resource::<LevelLifecycleConfig>().asset_path,
+                "levels/level-001.tmx"
+            );
+        }
+    }
+
+    #[test]
+    fn lobby_shortcut_works_even_with_a_missing_gamepad() {
+        let mut app = input_app();
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Paused);
+        app.update();
+        assert!(!app.world().resource::<LobbyAssignments>().is_ready());
+        press_key(&mut app, KeyCode::KeyL);
+        app.update();
+        assert_eq!(
+            *app.world().resource::<State<GameState>>().get(),
+            GameState::Lobby
+        );
+        assert!(!app.world().resource::<Time<Virtual>>().is_paused());
     }
 
     #[test]

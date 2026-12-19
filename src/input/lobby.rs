@@ -78,20 +78,6 @@ impl LobbyAssignments {
         Some(player)
     }
 
-    pub fn rejoin_gamepad(&mut self, player: PlayerId, gamepad: Entity) -> bool {
-        let player_slot = player_index(player);
-        let can_use_gamepad = matches!(self.mode, Some(LobbyMode::TwoGamepads))
-            || (self.mode == Some(LobbyMode::GamepadAndKeyboard) && player == PlayerId::One);
-        if !can_use_gamepad
-            || self.slots[player_slot].is_some()
-            || self.slots.contains(&Some(DeviceBinding::Gamepad(gamepad)))
-        {
-            return false;
-        }
-        self.slots[player_slot] = Some(DeviceBinding::Gamepad(gamepad));
-        true
-    }
-
     pub fn binding(&self, player: PlayerId) -> Option<DeviceBinding> {
         self.slots[player_index(player)]
     }
@@ -111,26 +97,15 @@ fn player_index(player: PlayerId) -> usize {
 #[derive(Resource, Default)]
 pub(crate) struct CreditsOpen(pub bool);
 
-pub(super) fn unbind_disconnected(
-    mut connections: MessageReader<bevy::input::gamepad::GamepadConnectionEvent>,
-    mut assignments: ResMut<LobbyAssignments>,
-) {
-    for event in connections.read().filter(|event| event.disconnected()) {
-        assignments.unbind_gamepad(event.gamepad);
-    }
-}
-
 pub(super) fn read_lobby_input(
-    menu: MenuActions,
+    mut menu: MenuActions,
     join_presses: GamepadJoinPresses,
     mut assignments: ResMut<LobbyAssignments>,
     mut next_state: ResMut<NextState<GameState>>,
     mut credits: ResMut<CreditsOpen>,
     mut exits: MessageWriter<AppExit>,
-    mut clicks: MessageReader<MenuCommand>,
 ) {
-    let click = clicks.read().last().copied();
-    let pressed = |command| click == Some(command) || menu.pressed(command);
+    let pressed = menu.read();
     if credits.0 {
         if pressed(MenuCommand::Back) {
             credits.0 = false;
@@ -250,7 +225,8 @@ mod tests {
         assert!(lobby.join_gamepad(druid_gamepad));
         assert_eq!(lobby.unbind_gamepad(witch_gamepad), Some(PlayerId::One));
         assert!(!lobby.is_ready());
-        assert!(lobby.rejoin_gamepad(PlayerId::One, replacement));
+        assert!(!lobby.join_gamepad(druid_gamepad));
+        assert!(lobby.join_gamepad(replacement));
         assert_eq!(
             lobby.binding(PlayerId::One),
             Some(DeviceBinding::Gamepad(replacement))
@@ -259,7 +235,7 @@ mod tests {
             lobby.binding(PlayerId::Two),
             Some(DeviceBinding::Gamepad(druid_gamepad))
         );
-        assert!(!lobby.rejoin_gamepad(PlayerId::Two, replacement));
+        assert!(!lobby.join_gamepad(replacement));
     }
 
     #[test]

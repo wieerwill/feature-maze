@@ -11,13 +11,14 @@ use bevy::{
 };
 
 use super::LobbyPlugin;
-use crate::{model::GameTuning, state::GameFlowPlugin};
+use crate::{model::GameTuning, state::GameFlowPlugin, world::lifecycle::LevelLifecycleConfig};
 
 /// Headless app with Bevy's real input systems and the full input plugin.
-pub(super) fn input_app() -> App {
+pub(crate) fn input_app() -> App {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, StatesPlugin, InputPlugin))
         .add_plugins(GameFlowPlugin)
+        .init_resource::<LevelLifecycleConfig>()
         .insert_resource(GameTuning::default())
         .add_plugins(LobbyPlugin);
     app.finish();
@@ -26,7 +27,7 @@ pub(super) fn input_app() -> App {
     app
 }
 
-pub(super) fn connect_gamepad(app: &mut App) -> Entity {
+pub(crate) fn connect_gamepad(app: &mut App) -> Entity {
     let gamepad = app.world_mut().spawn_empty().id();
     app.world_mut()
         .resource_mut::<Messages<GamepadConnectionEvent>>()

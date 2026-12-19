@@ -6,7 +6,7 @@ mod menu;
 mod movement;
 mod pause;
 #[cfg(test)]
-mod test_support;
+pub(crate) mod test_support;
 
 use bevy::ecs::schedule::IntoScheduleConfigs;
 
@@ -16,6 +16,7 @@ pub use lobby::{DeviceBinding, LobbyAssignments, LobbyMode};
 pub use mapping::{InputGate, InputMappings, MappedMovementIntent, MovementTransform};
 pub(crate) use menu::MenuCommand;
 pub use movement::RawMovementIntent;
+pub(crate) use pause::PauseStatus;
 
 pub struct LobbyPlugin;
 
@@ -32,8 +33,7 @@ impl bevy::prelude::Plugin for LobbyPlugin {
             .add_message::<MenuCommand>()
             .add_systems(
                 bevy::prelude::Update,
-                (lobby::unbind_disconnected, lobby::read_lobby_input)
-                    .chain()
+                lobby::read_lobby_input
                     .run_if(bevy::prelude::in_state(crate::state::GameState::Lobby)),
             );
     }

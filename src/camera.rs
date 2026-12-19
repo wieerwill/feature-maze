@@ -23,6 +23,7 @@ impl Plugin for ViewportPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(Startup, spawn_game_camera)
             .add_systems(Update, fit_camera_viewport)
+            .add_systems(OnEnter(crate::state::GameState::Lobby), reset_camera)
             .add_systems(OnEnter(crate::state::GameState::Loading), reset_camera)
             .add_systems(Update, follow_camera.in_set(GameplaySet::CameraAndHud));
     }

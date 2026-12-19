@@ -5,7 +5,7 @@ use crate::{
     features::PendingFeatureRequests,
     model::{AbilityKind, LevelId, PlayerId, PlayerIdentity, StableObjectId},
     player::PlayerBody,
-    state::{GameState, GameplaySet},
+    state::{GameState, GameplayUpdate, no_pause_pending},
     world::{
         level::{CollisionGeometry, FeatureId, LevelObject, WorldRect},
         lifecycle::AuthoredLevelObject,
@@ -36,7 +36,8 @@ impl Plugin for DebugPlugin {
                     request_level_reset,
                 )
                     .chain()
-                    .after(GameplaySet::CameraAndHud)
+                    .after(GameplayUpdate)
+                    .run_if(no_pause_pending)
                     .run_if(is_resettable_state),
             )
             .add_systems(
@@ -201,7 +202,7 @@ fn request_level_reset(
     state: Res<State<GameState>>,
     mut next_state: ResMut<NextState<GameState>>,
 ) {
-    if keyboard.just_pressed(KeyCode::KeyR) {
+    if keyboard.just_pressed(KeyCode::F6) {
         state
             .get()
             .request_transition(GameState::Loading, &mut next_state);
@@ -258,7 +259,7 @@ mod tests {
             }
             app.world_mut()
                 .resource_mut::<ButtonInput<KeyCode>>()
-                .press(KeyCode::KeyR);
+                .press(KeyCode::F6);
             app.update();
             app.update();
             assert_eq!(
@@ -267,7 +268,7 @@ mod tests {
             );
             app.world_mut()
                 .resource_mut::<ButtonInput<KeyCode>>()
-                .reset(KeyCode::KeyR);
+                .reset(KeyCode::F6);
             transition(&mut app, GameState::Loading, GameState::Playing);
         }
     }
@@ -277,7 +278,7 @@ mod tests {
         let mut app = test_app();
         app.world_mut()
             .resource_mut::<ButtonInput<KeyCode>>()
-            .press(KeyCode::KeyR);
+            .press(KeyCode::F6);
         app.update();
         assert_eq!(
             *app.world().resource::<State<GameState>>().get(),

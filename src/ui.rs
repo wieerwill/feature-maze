@@ -1,4 +1,7 @@
-pub mod start_menu;
+mod pause_menu;
+mod start_menu;
+mod widgets;
+
 use bevy::prelude::*;
 
 use crate::{
@@ -36,6 +39,10 @@ enum HudLineKind {
 struct HudLine {
     player: PlayerId,
     kind: HudLineKind,
+}
+
+pub fn menus(app: &mut App) {
+    app.add_plugins((widgets::plugin, start_menu::plugin, pause_menu::plugin));
 }
 
 pub struct HudPlugin;

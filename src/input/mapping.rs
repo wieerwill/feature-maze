@@ -1,4 +1,4 @@
-use bevy::prelude::*;
+use bevy::{ecs::system::SystemParam, prelude::*};
 
 use super::{RawMovementIntent, SemanticActionBuffer, devices::PlayerActions};
 use crate::{
@@ -108,18 +108,26 @@ pub(super) fn input_plugin(app: &mut App) {
         );
 }
 
-fn reset_gameplay_controls(
-    mut mappings: ResMut<InputMappings>,
-    mut raw: ResMut<RawMovementIntent>,
-    mut mapped: ResMut<MappedMovementIntent>,
-    mut gate: ResMut<InputGate>,
-    mut actions: ResMut<SemanticActionBuffer>,
-) {
+#[derive(SystemParam)]
+pub(super) struct GameplayInput<'w> {
+    raw: ResMut<'w, RawMovementIntent>,
+    mapped: ResMut<'w, MappedMovementIntent>,
+    actions: ResMut<'w, SemanticActionBuffer>,
+    gate: ResMut<'w, InputGate>,
+}
+
+impl GameplayInput<'_> {
+    pub(super) fn clear_until_neutral(&mut self) {
+        self.raw.clear();
+        self.mapped.clear();
+        self.actions.clear();
+        self.gate.block_until_neutral();
+    }
+}
+
+fn reset_gameplay_controls(mut mappings: ResMut<InputMappings>, mut input: GameplayInput) {
     *mappings = InputMappings::default();
-    *raw = RawMovementIntent::default();
-    *mapped = MappedMovementIntent::default();
-    gate.block_until_neutral();
-    actions.clear();
+    input.clear_until_neutral();
 }
 
 fn update_input_gate(

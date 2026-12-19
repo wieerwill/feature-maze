@@ -35,6 +35,7 @@ impl Plugin for FeatureFeedbackPlugin {
                     .after(FeatureTransactionSet::Apply)
                     .after(GameplaySet::CameraAndHud),
             )
+            .add_systems(OnEnter(GameState::Lobby), clear_feature_feedback)
             .add_systems(OnEnter(GameState::Loading), clear_feature_feedback)
             .add_systems(OnEnter(GameState::Complete), clear_feature_feedback);
     }
