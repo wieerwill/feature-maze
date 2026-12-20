@@ -59,11 +59,19 @@ pub struct Projectile {
     pub remaining_lifetime_seconds: f32,
 }
 
+#[derive(Message, Clone, Copy, Debug, PartialEq)]
+pub(crate) enum AbilityOutcome {
+    Cast(AbilityKind),
+    Reflected,
+    BarrierDestroyed,
+}
+
 pub struct AbilityPlugin;
 
 impl Plugin for AbilityPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<SemanticActionBuffer>()
+            .add_message::<AbilityOutcome>()
             .add_systems(
                 Update,
                 (
@@ -92,6 +100,7 @@ fn advance_player_ability_resources(
 
 fn resolve_cast_intents(
     mut commands: Commands,
+    mut outcomes: MessageWriter<AbilityOutcome>,
     tuning: Res<GameTuning>,
     mut actions: ResMut<SemanticActionBuffer>,
     mut players: Query<(
@@ -129,6 +138,7 @@ fn resolve_cast_intents(
             transform.translation,
             &tuning,
         );
+        outcomes.write(AbilityOutcome::Cast(ability));
     }
 }
 
@@ -162,6 +172,7 @@ fn spawn_projectile(
 
 fn advance_projectiles(
     mut commands: Commands,
+    mut outcomes: MessageWriter<AbilityOutcome>,
     time: Res<Time<Virtual>>,
     tuning: Res<GameTuning>,
     mut geometry: ResMut<CollisionGeometry>,
@@ -179,18 +190,18 @@ fn advance_projectiles(
             &geometry,
         ) {
             ProjectileAdvance::Continue => {}
-            ProjectileAdvance::Reflected => {}
+            ProjectileAdvance::Reflected => {
+                outcomes.write(AbilityOutcome::Reflected);
+            }
             ProjectileAdvance::Expired => projectile_despawns.push(entity),
             ProjectileAdvance::Hit(hit) => {
-                if let ProjectileHitTarget::Barrier(id) = hit.target
-                    && geometry
-                        .barriers
-                        .iter()
-                        .any(|barrier| barrier.id == id && barrier.color == projectile.ability)
-                {
-                    barrier_despawns.insert(id);
-                }
                 projectile_despawns.push(entity);
+                let ProjectileHitTarget::Barrier { id, color } = hit.target else {
+                    continue;
+                };
+                if color == projectile.ability && barrier_despawns.insert(id) {
+                    outcomes.write(AbilityOutcome::BarrierDestroyed);
+                }
             }
         }
     }
@@ -241,16 +252,10 @@ fn advance_projectile(
         projectile.remaining_range_world_units -= travel_distance * hit.fraction;
         projectile.remaining_lifetime_seconds =
             (projectile.remaining_lifetime_seconds - delta_seconds).max(0.0);
-        let wrong_color_barrier = match hit.target {
-            ProjectileHitTarget::Barrier(id) => geometry
-                .barriers
-                .iter()
-                .find(|barrier| barrier.id == id)
-                .is_some_and(|barrier| barrier.color != projectile.ability),
-            ProjectileHitTarget::Solid(_)
-            | ProjectileHitTarget::Traversal(_)
-            | ProjectileHitTarget::Bounds => false,
-        };
+        let wrong_color_barrier = matches!(
+            hit.target,
+            ProjectileHitTarget::Barrier { color, .. } if color != projectile.ability
+        );
         if wrong_color_barrier && !projectile.has_reflected && hit.normal != Vec2::ZERO {
             projectile.direction = reflect_direction(projectile.direction, hit.normal);
             projectile.has_reflected = true;
@@ -296,7 +301,10 @@ fn reflect_direction(direction: Vec2, normal: Vec2) -> Vec2 {
 enum ProjectileHitTarget {
     Solid(usize),
     Traversal(usize),
-    Barrier(StableObjectId),
+    Barrier {
+        id: StableObjectId,
+        color: AbilityKind,
+    },
     Bounds,
 }
 
@@ -366,7 +374,10 @@ fn first_projectile_hit(
             let hit = ProjectileHit {
                 fraction,
                 normal,
-                target: ProjectileHitTarget::Barrier(barrier.id),
+                target: ProjectileHitTarget::Barrier {
+                    id: barrier.id,
+                    color: barrier.color,
+                },
             };
             if earliest.is_none_or(|current: ProjectileHit| projectile_hit_precedes(hit, current)) {
                 earliest = Some(hit);
@@ -409,7 +420,7 @@ fn projectile_hit_target_order(target: ProjectileHitTarget) -> (u8, usize, u32) 
     match target {
         ProjectileHitTarget::Solid(index) => (0, index, 0),
         ProjectileHitTarget::Traversal(index) => (1, index, 0),
-        ProjectileHitTarget::Barrier(id) => (2, id.level().get() as usize, id.object()),
+        ProjectileHitTarget::Barrier { id, .. } => (2, id.level().get() as usize, id.object()),
         ProjectileHitTarget::Bounds => (3, 0, 0),
     }
 }
@@ -493,8 +504,8 @@ mod tests {
     use bevy::{prelude::*, state::app::StatesPlugin};
 
     use super::{
-        AbilityPlugin, AbilityResources, Projectile, ProjectileAdvance, ProjectileHitTarget,
-        advance_projectile, first_projectile_hit, reflect_direction,
+        AbilityOutcome, AbilityPlugin, AbilityResources, Projectile, ProjectileAdvance,
+        ProjectileHitTarget, advance_projectile, first_projectile_hit, reflect_direction,
     };
     use crate::{
         input::{ActionEdge, SemanticAction, SemanticActionBuffer},
@@ -512,6 +523,14 @@ mod tests {
             lifecycle::LevelOwned,
         },
     };
+
+    fn outcomes(app: &App) -> Vec<AbilityOutcome> {
+        app.world()
+            .resource::<Messages<AbilityOutcome>>()
+            .iter_current_update_messages()
+            .copied()
+            .collect()
+    }
 
     fn ability_collision_test_app() -> App {
         let tuning = GameTuning::default();
@@ -724,6 +743,45 @@ mod tests {
         app.update();
         let mut query = app.world_mut().query::<&Projectile>();
         assert_eq!(query.iter(app.world()).count(), 2);
+    }
+
+    #[test]
+    fn cast_outcomes_follow_swapped_slots_and_skip_rejected_casts() {
+        let mut app = ability_collision_test_app();
+        let tuning = *app.world().resource::<GameTuning>();
+        for (player, character) in [
+            (PlayerId::One, CharacterKind::Druid),
+            (PlayerId::Two, CharacterKind::Witch),
+        ] {
+            app.world_mut().spawn((
+                PlayerIdentity::for_player(player),
+                AbilitySlots::starting_for(character),
+                AbilityResources::full(&tuning),
+                PlayerFacing::default(),
+                Transform::default(),
+            ));
+        }
+        let cast_both = |app: &mut App| {
+            let mut actions = app.world_mut().resource_mut::<SemanticActionBuffer>();
+            for player in [PlayerId::One, PlayerId::Two] {
+                actions.push_for_test(ActionEdge {
+                    player,
+                    action: SemanticAction::Cast,
+                });
+            }
+        };
+        cast_both(&mut app);
+        app.update();
+        assert_eq!(
+            outcomes(&app),
+            [
+                AbilityOutcome::Cast(AbilityKind::BlueFireball),
+                AbilityOutcome::Cast(AbilityKind::RedFireball),
+            ]
+        );
+        cast_both(&mut app);
+        app.update();
+        assert!(outcomes(&app).is_empty());
     }
 
     #[test]
@@ -1034,6 +1092,7 @@ mod tests {
         assert!(app.world().get::<BarrierState>(barrier).is_some());
         assert!(app.world().get::<Sprite>(barrier).is_some());
         let projectile_state = *app.world().get::<Projectile>(projectile).unwrap();
+        assert_eq!(outcomes(&app), [AbilityOutcome::Reflected]);
         assert!(projectile_state.has_reflected);
         assert_eq!(projectile_state.direction, Vec2::NEG_X);
         assert_eq!(
@@ -1125,6 +1184,7 @@ mod tests {
         assert!(app.world().get::<Sprite>(barrier).is_none());
         assert!(app.world().get::<Projectile>(first).is_none());
         assert!(app.world().get::<Projectile>(second).is_none());
+        assert_eq!(outcomes(&app), [AbilityOutcome::BarrierDestroyed]);
         assert!(
             app.world()
                 .resource::<CollisionGeometry>()

@@ -2,6 +2,10 @@ use super::LobbyMode;
 use bevy::{ecs::system::SystemParam, prelude::*};
 use bevy_enhanced_input::prelude::*;
 
+/// Emitted only after the active menu accepts a button or shortcut.
+#[derive(Event)]
+pub(crate) struct MenuActivated;
+
 /// Menu commands shared by both players.
 #[derive(Component, Message, Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum MenuCommand {
@@ -230,6 +234,44 @@ mod tests {
             .resource_mut::<ButtonInput<KeyCode>>()
             .release(key);
         app.update();
+    }
+
+    #[test]
+    fn only_accepted_menu_actions_request_feedback_once() {
+        #[derive(Resource, Default)]
+        struct Activations(u32);
+
+        let mut app = input_app();
+        app.init_resource::<Activations>().add_observer(
+            |_: On<super::MenuActivated>, mut count: ResMut<Activations>| count.0 += 1,
+        );
+        let count = |app: &App| app.world().resource::<Activations>().0;
+        app.world_mut().write_message(MenuCommand::Confirm);
+        app.update();
+        assert_eq!(count(&app), 0);
+
+        app.world_mut().write_message(MenuCommand::Credits);
+        press_key(&mut app, KeyCode::KeyC);
+        app.update();
+        assert_eq!(count(&app), 1);
+        press_key(&mut app, KeyCode::Escape);
+        assert_eq!(count(&app), 2);
+
+        app.world_mut()
+            .resource_mut::<LobbyAssignments>()
+            .select_mode(LobbyMode::TwoKeyboards);
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Paused);
+        release_key(&mut app, KeyCode::Escape);
+        press_key(&mut app, KeyCode::KeyW);
+        app.world_mut().write_message(MenuCommand::Confirm);
+        app.update();
+        assert_eq!(count(&app), 2);
+        release_key(&mut app, KeyCode::KeyW);
+        app.world_mut().write_message(MenuCommand::Confirm);
+        app.update();
+        assert_eq!(count(&app), 3);
     }
 
     #[test]

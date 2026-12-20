@@ -16,20 +16,25 @@ struct CompletionOverlay;
 
 pub struct GoalPlugin;
 
+#[derive(Message)]
+pub(crate) struct GoalReached;
+
 impl Plugin for GoalPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
-            Update,
-            evaluate_goal
-                .in_set(GameplaySet::GoalEvaluation)
-                .run_if(in_state(GameState::Playing)),
-        )
-        .add_systems(OnEnter(GameState::Complete), spawn_completion_overlay)
-        .add_systems(OnExit(GameState::Complete), despawn_completion_overlay);
+        app.add_message::<GoalReached>()
+            .add_systems(
+                Update,
+                evaluate_goal
+                    .in_set(GameplaySet::GoalEvaluation)
+                    .run_if(in_state(GameState::Playing)),
+            )
+            .add_systems(OnEnter(GameState::Complete), spawn_completion_overlay)
+            .add_systems(OnExit(GameState::Complete), despawn_completion_overlay);
     }
 }
 
 fn evaluate_goal(
+    mut reached: MessageWriter<GoalReached>,
     goals: Query<&AuthoredLevelObject>,
     players: Query<(&PlayerIdentity, &PlayerBody, &Transform)>,
     mut config: ResMut<LevelLifecycleConfig>,
@@ -62,6 +67,7 @@ fn evaluate_goal(
         if !inside.into_iter().all(|is_inside| is_inside) {
             continue;
         }
+        reached.write(GoalReached);
         if let Some(destination) = destination {
             config.select_destination(destination);
             GameState::Playing.request_transition(GameState::Loading, &mut next_state);
@@ -202,6 +208,10 @@ mod tests {
         }
     }
 
+    fn goals_reached(app: &App) -> usize {
+        app.world().resource::<Messages<super::GoalReached>>().len()
+    }
+
     fn completion_overlays(app: &mut App) -> usize {
         let mut query = app
             .world_mut()
@@ -231,6 +241,7 @@ mod tests {
         );
         assert_eq!(completion_overlays(&mut app), 0);
 
+        assert_eq!(goals_reached(&app), 0);
         app.world_mut().resource_mut::<super::RunTimer>().elapsed =
             std::time::Duration::from_millis(75499);
         set_position(&mut app, PlayerId::One, Vec2::new(50.0, 50.0));
@@ -242,6 +253,7 @@ mod tests {
             GameState::Complete
         );
         assert_eq!(completion_overlays(&mut app), 1);
+        assert_eq!(goals_reached(&app), 1);
         assert!(
             app.world_mut()
                 .query::<&Text>()
@@ -266,6 +278,7 @@ mod tests {
             *app.world().resource::<State<GameState>>().get(),
             GameState::Loading
         );
+        assert_eq!(goals_reached(&app), 1);
         let config = app.world().resource::<LevelLifecycleConfig>();
         assert_eq!(config.definition_path, "assets/levels/level-002.tmx");
         assert_eq!(config.asset_path, "levels/level-002.tmx");
@@ -280,6 +293,7 @@ mod tests {
         set_position(&mut app, PlayerId::Two, Vec2::new(50.0, 50.0));
         app.update();
 
+        assert_eq!(goals_reached(&app), 1);
         let config = app.world().resource::<LevelLifecycleConfig>();
         assert_eq!(config.definition_path, "assets/levels/level-003.tmx");
         assert_eq!(config.asset_path, "levels/level-003.tmx");

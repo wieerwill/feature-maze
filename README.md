@@ -20,6 +20,8 @@ Run `nix develop -c cargo run`. The start menu keeps both players’ assignments
 | Close credits | Escape | East |
 | Quit from start or pause (desktop) | Escape | Select |
 
+A short click confirms an accepted menu button or its keyboard or gamepad shortcut. Try **Credits**, **Back**, **Shared keyboard** and **Start Game**, then pause and choose **Resume**. Listen for one click each. Hovering, holding a shortcut and trying to start before both players are ready should produce no extra clicks.
+
 For a menu check, try Start before joining, then join with both gamepads without selecting a mode. Test each layout. Disconnect a joined pad and confirm Start stays unavailable until a replacement joins. Open Credits and check that setup stays unchanged and Escape closes the overlay. Start with the mouse, keyboard and controller in separate runs. Check that the menu disappears during loading and the gameplay HUD appears in play. Inspect the menu at 720p, 1080p, 4:3 and ultrawide.
 
 ### Compare run times
@@ -188,6 +190,17 @@ Feature Maze was created by Dennis Eisermann and Robert Jeutter.
 Music loops during play and pauses during menus, loading, and pause. When play resumes, an unchanged path keeps its playback position. A different path starts a one-second equal-power crossfade, and a level with no `music` fades the outgoing track to silence. Fades advance in real time during play, so feature slow motion leaves their duration unchanged.
 
 For a sound check, run `nix develop -c cargo run` and listen for Dirty shoes blues during level 2, the crossfade to Breath on entry to level 3, and the crossfade to Make Love on entry to level 4. Pause with Escape and resume with Space to check that playback picks up where it stopped. To test a fade to silence, link a disposable fixture with music to one without a `music` property, launch it with `nix develop -c env FEATURE_LABYRINTH_LEVEL=fixtures/your-music-test.tmx cargo run`, and walk both players into the goal. Pause during a fade and resume to check that it picks up where it stopped. Listen through a full loop to check looping.
+
+### Gameplay sound effects
+
+Short cues help both players hear when a spell fires, a barrier reacts, controls change or the pair reaches a goal. The [Freesound credits](assets/audio/sfx/CREDITS.md) list all eight CC0 sources and edits. Ship the entire `assets/audio/sfx/` directory with the game. Effects play locally and independently of the level music. An unavailable clip or audio device does not hold up play.
+
+Run `nix develop -c cargo run`, press **3**, then **Space**. Check the following with the music playing.
+
+- Cast with **F** and **K** separately and together. Listen for two distinct spells. Holding a key or trying again during cooldown should produce no extra sound.
+- Shoot a red stone with blue for a ping, then red for a single shatter. Walk north from the Witch start to hear the trap power down once. Cross it again and listen for silence from that trap.
+- Pause mid-cast with **Escape**. Resume with **Space** and restart with **R**. Old effects should stop without replaying. Finish together and check that one short jingle continues through the level change. Restart and timeout should never play it.
+- Run `nix develop -c just level 2` and approach the exchange checkpoint. Listen for one chime and check that the cast sounds follow the swapped abilities. Check that you can still hear each other during simultaneous casts and while the music crossfades.
 
 ## Ability resources
 

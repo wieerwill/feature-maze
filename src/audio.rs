@@ -1,3 +1,7 @@
+mod effects;
+
+pub use effects::SoundEffectsPlugin;
+
 use std::path::PathBuf;
 
 use bevy::{

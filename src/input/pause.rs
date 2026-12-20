@@ -4,7 +4,7 @@ use super::{
     LobbyAssignments,
     devices::{GamepadJoinPresses, PlayerActions},
     mapping::GameplayInput,
-    menu::{MenuActions, MenuCommand},
+    menu::{MenuActions, MenuActivated, MenuCommand},
 };
 use crate::{
     level_timer::RunTimer,
@@ -22,6 +22,7 @@ pub(crate) enum PauseStatus {
 
 #[derive(SystemParam)]
 struct PauseControls<'w, 's> {
+    app_exit: MessageWriter<'w, AppExit>,
     assignments: ResMut<'w, LobbyAssignments>,
     status: ResMut<'w, PauseStatus>,
     join_presses: GamepadJoinPresses<'w, 's>,
@@ -115,7 +116,7 @@ fn restart_game(
 }
 
 fn handle_paused_input(
-    mut app_exit: MessageWriter<AppExit>,
+    mut commands: Commands,
     mut menu: MenuActions,
     mut input: GameplayInput,
     mut level: ResMut<LevelLifecycleConfig>,
@@ -125,11 +126,13 @@ fn handle_paused_input(
 ) {
     let pressed = menu.read();
     if !cfg!(target_arch = "wasm32") && pressed(MenuCommand::Quit) {
-        app_exit.write(AppExit::Success);
+        commands.trigger(MenuActivated);
+        controls.app_exit.write(AppExit::Success);
         return;
     }
 
     if pressed(MenuCommand::ReturnToLobby) {
+        commands.trigger(MenuActivated);
         GameState::Paused.request_transition(GameState::Lobby, &mut next_state);
         return;
     }
@@ -139,8 +142,10 @@ fn handle_paused_input(
         return;
     }
     if pressed(MenuCommand::Restart) || pressed(MenuCommand::RestartFromPause) {
+        commands.trigger(MenuActivated);
         restart_game(GameState::Paused, &mut level, &mut run, &mut next_state);
     } else if pressed(MenuCommand::Confirm) {
+        commands.trigger(MenuActivated);
         input.clear_until_neutral();
         GameState::Paused.request_transition(GameState::Playing, &mut next_state);
     }

@@ -14,7 +14,7 @@ pub use actions::{ActionEdge, SemanticAction, SemanticActionBuffer};
 pub(crate) use lobby::CreditsOpen;
 pub use lobby::{DeviceBinding, LobbyAssignments, LobbyMode};
 pub use mapping::{InputGate, InputMappings, MappedMovementIntent, MovementTransform};
-pub(crate) use menu::MenuCommand;
+pub(crate) use menu::{MenuActivated, MenuCommand};
 pub use movement::RawMovementIntent;
 pub(crate) use pause::PauseStatus;
 

@@ -1,7 +1,7 @@
 use bevy::prelude::*;
 
 use super::devices::GamepadJoinPresses;
-use super::menu::{MenuActions, MenuCommand};
+use super::menu::{MenuActions, MenuActivated, MenuCommand};
 use crate::{model::PlayerId, state::GameState};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -98,6 +98,7 @@ fn player_index(player: PlayerId) -> usize {
 pub(crate) struct CreditsOpen(pub bool);
 
 pub(super) fn read_lobby_input(
+    mut commands: Commands,
     mut menu: MenuActions,
     join_presses: GamepadJoinPresses,
     mut assignments: ResMut<LobbyAssignments>,
@@ -108,15 +109,18 @@ pub(super) fn read_lobby_input(
     let pressed = menu.read();
     if credits.0 {
         if pressed(MenuCommand::Back) {
+            commands.trigger(MenuActivated);
             credits.0 = false;
         }
         return;
     }
     if pressed(MenuCommand::Credits) {
+        commands.trigger(MenuActivated);
         credits.0 = true;
         return;
     }
     if !cfg!(target_arch = "wasm32") && pressed(MenuCommand::Quit) {
+        commands.trigger(MenuActivated);
         exits.write(AppExit::Success);
         return;
     }
@@ -127,6 +131,7 @@ pub(super) fn read_lobby_input(
         LobbyMode::TwoKeyboards,
     ] {
         if pressed(MenuCommand::SelectMode(mode)) {
+            commands.trigger(MenuActivated);
             assignments.select_mode(mode);
             break;
         }
@@ -136,17 +141,19 @@ pub(super) fn read_lobby_input(
         assignments.join_gamepad(gamepad);
     }
 
-    request_start(pressed(MenuCommand::Confirm), &assignments, &mut next_state);
+    if request_start(pressed(MenuCommand::Confirm), &assignments, &mut next_state) {
+        commands.trigger(MenuActivated);
+    }
 }
 
 fn request_start(
     confirm_pressed: bool,
     assignments: &LobbyAssignments,
     next_state: &mut NextState<GameState>,
-) {
-    if confirm_pressed && assignments.is_ready() {
-        GameState::Lobby.request_transition(GameState::Loading, next_state);
-    }
+) -> bool {
+    confirm_pressed
+        && assignments.is_ready()
+        && GameState::Lobby.request_transition(GameState::Loading, next_state)
 }
 
 #[cfg(test)]

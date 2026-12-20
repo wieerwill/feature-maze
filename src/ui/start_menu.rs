@@ -170,41 +170,92 @@ fn credits_overlay() -> impl Bundle {
                 label("CREDITS", 34., GOLD),
                 label("Feature Maze   /   GameJam 26", 22., IVORY),
                 (
-                    column(5.),
+                    Node {
+                        display: Display::Grid,
+                        grid_template_columns: RepeatedGridTrack::auto(2),
+                        column_gap: px(40),
+                        row_gap: px(18),
+                        align_items: AlignItems::Start,
+                        justify_items: JustifyItems::Center,
+                        ..default()
+                    },
                     children![
-                        label("CREATED BY", 16., GOLD),
-                        label("Dennis Eisermann & Robert Jeutter", 21., IVORY)
-                    ]
-                ),
-                (
-                    column(5.),
-                    children![
-                        label("LIBRARIES", 16., GOLD),
-                        label("Engine   /   Bevy", 18., IVORY),
-                        label("Map integration   /   bevy_ecs_tiled", 18., IVORY),
-                        label("Input   /   bevy_enhanced_input", 18., IVORY)
-                    ]
-                ),
-                (
-                    column(5.),
-                    children![
-                        label("GRAPHICS", 16., GOLD),
-                        label("Sokoban tiles by Kenney (CC0)", 18., IVORY)
-                    ]
-                ),
-                (
-                    column(5.),
-                    children![
-                        label("MUSIC", 16., GOLD),
-                        label("Forest Frolic Loop by Kevin MacLeod (CC0)", 18., IVORY),
-                        label("Dirty shoes blues by Loyalty Freak Music (CC0)", 18., IVORY),
-                        label("Breath by HoliznaCC0 (CC0)", 18., IVORY),
-                        label("Make Love by HoliznaCC0 (CC0)", 18., IVORY),
+                        creator_credits(),
+                        library_credits(),
+                        (column(18.), children![graphics_credits(), music_credits()]),
+                        sound_effect_credits()
                     ]
                 ),
                 button(MenuCommand::Back, "Back", "Esc  / B")
             ]
         )],
+    )
+}
+
+fn creator_credits() -> impl Bundle {
+    (
+        column(5.),
+        children![
+            label("CREATED BY", 16., GOLD),
+            label("Dennis Eisermann", 18., IVORY),
+            label("Robert Jeutter", 18., IVORY)
+        ],
+    )
+}
+
+fn library_credits() -> impl Bundle {
+    (
+        column(5.),
+        children![
+            label("LIBRARIES", 16., GOLD),
+            label("Engine   /   Bevy", 18., IVORY),
+            label("Map integration   /   bevy_ecs_tiled", 18., IVORY),
+            label("Input   /   bevy_enhanced_input", 18., IVORY)
+        ],
+    )
+}
+
+fn graphics_credits() -> impl Bundle {
+    (
+        column(5.),
+        children![
+            label("GRAPHICS", 16., GOLD),
+            label("Sokoban tiles by Kenney (CC0)", 18., IVORY)
+        ],
+    )
+}
+
+fn music_credits() -> impl Bundle {
+    (
+        column(5.),
+        children![
+            label("MUSIC", 16., GOLD),
+            label("Forest Frolic Loop by Kevin MacLeod (CC0)", 18., IVORY),
+            label("Dirty shoes blues by Loyalty Freak Music (CC0)", 18., IVORY),
+            label("Breath by HoliznaCC0 (CC0)", 18., IVORY),
+            label("Make Love by HoliznaCC0 (CC0)", 18., IVORY),
+        ],
+    )
+}
+
+fn sound_effect_credits() -> impl Bundle {
+    (
+        column(5.),
+        children![
+            label("SOUND EFFECTS   /   FREESOUND", 16., GOLD),
+            label("Fire 3 - Rpg by colorsCrimsonTears (CC0)", 17., IVORY),
+            label(
+                "Soft Magic Spell Cast Whoosh (Fantasy RPG) by Assetsmith (CC0)",
+                17.,
+                IVORY
+            ),
+            label("Heavy glass break 1 by LPHypeR (CC0)", 17., IVORY),
+            label("Ping Sound Ricochet by GameAudio (CC0)", 17., IVORY),
+            label("Magic Enchantment by GammaGool (CC0)", 17., IVORY),
+            label("Power down - Rpg by colorsCrimsonTears (CC0)", 17., IVORY),
+            label("Complete by Fupicat (CC0)", 17., IVORY),
+            label("UI Button Click by el_boss (CC0)", 17., IVORY),
+        ],
     )
 }
 

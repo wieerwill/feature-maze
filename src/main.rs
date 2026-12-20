@@ -41,6 +41,7 @@ fn main() {
         .add_plugins(feature_feedback::FeatureFeedbackPlugin)
         .add_plugins(slow_motion::SlowMotionPlugin)
         .add_plugins(audio::GameplayMusicPlugin)
+        .add_plugins(audio::SoundEffectsPlugin)
         .add_plugins(input::LobbyPlugin)
         .add_plugins(player::PlayerPlugin)
         .add_plugins(camera::ViewportPlugin)
