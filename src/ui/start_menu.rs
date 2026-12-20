@@ -36,9 +36,9 @@ fn scale_menu(window: Single<&Window, With<PrimaryWindow>>, mut scale: ResMut<Ui
     }
 }
 
-fn player_slot(player: PlayerId, image: Handle<Image>) -> impl Bundle {
-    let y = if player == PlayerId::One { 0. } else { 32. };
-    let kind = player.character();
+/// Keeps the character visible while the lobby updates the player's device and readiness.
+fn player_slot(player: PlayerId, sprite_sheet: Handle<Image>) -> impl Bundle {
+    let character = player.character();
     (
         Node {
             width: px(356),
@@ -48,18 +48,7 @@ fn player_slot(player: PlayerId, image: Handle<Image>) -> impl Bundle {
         },
         BackgroundColor(Color::srgba(0., 0.06, 0.04, 0.65)),
         children![
-            (
-                Node {
-                    width: px(80),
-                    height: px(80),
-                    ..default()
-                },
-                ImageNode {
-                    image,
-                    rect: Some(Rect::new(0., y, 32., y + 32.)),
-                    ..default()
-                }
-            ),
+            portrait(player, sprite_sheet, 80.),
             (
                 Node {
                     align_items: AlignItems::Start,
@@ -67,7 +56,7 @@ fn player_slot(player: PlayerId, image: Handle<Image>) -> impl Bundle {
                     ..column(6.)
                 },
                 children![
-                    label(character_label(kind), 23., character_color(kind)),
+                    label(character_label(character), 23., character_color(character)),
                     (Slot(player), label("Waiting", 17., SAGE))
                 ]
             )

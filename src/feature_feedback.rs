@@ -27,13 +27,14 @@ struct FeatureFeedbackEntity;
 pub struct FeatureFeedbackPlugin;
 
 impl Plugin for FeatureFeedbackPlugin {
+    /// Updates rings after camera movement so their radius reaches the current viewport corners.
     fn build(&self, app: &mut App) {
         app.add_systems(Startup, setup_feature_ring_assets)
             .add_systems(
                 Update,
                 update_feature_rings
                     .after(FeatureTransactionSet::Apply)
-                    .after(GameplaySet::CameraAndHud),
+                    .after(GameplaySet::Presentation),
             )
             .add_systems(OnEnter(GameState::Lobby), clear_feature_feedback)
             .add_systems(OnEnter(GameState::Loading), clear_feature_feedback)

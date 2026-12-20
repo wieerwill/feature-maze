@@ -13,13 +13,14 @@ use crate::{
 pub struct SoundEffectsPlugin;
 
 impl Plugin for SoundEffectsPlugin {
+    /// Plays gameplay cues after outcomes are resolved and allows menu clicks in any state.
     fn build(&self, app: &mut App) {
         app.add_systems(Startup, preload_effects)
             .add_observer(play_menu_click)
             .add_systems(
                 Update,
                 (play_ability_effects, play_feature_effects, play_goal_jingle)
-                    .in_set(GameplaySet::CameraAndHud),
+                    .in_set(GameplaySet::Presentation),
             )
             .add_systems(Last, discard_unplayed_effects);
     }

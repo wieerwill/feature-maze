@@ -40,7 +40,7 @@ impl GameState {
 #[derive(SystemSet, Clone, Copy, Debug, Eq, Hash, PartialEq)]
 /// Ordered gameplay phases: device sampling, input mapping, movement/collision,
 /// interactions/triggers, feature application, ability resolution, goal
-/// evaluation, then camera/HUD.
+/// evaluation, then presentation.
 pub enum GameplaySet {
     DeviceSampling,
     InputMapping,
@@ -49,7 +49,7 @@ pub enum GameplaySet {
     FeatureApplication,
     AbilityResolution,
     GoalEvaluation,
-    CameraAndHud,
+    Presentation,
 }
 
 /// State transitions apply next frame, so a pause request must stop this update too.
@@ -63,6 +63,7 @@ pub(crate) fn no_pause_pending(next: Res<NextState<GameState>>) -> bool {
 pub struct GameFlowPlugin;
 
 impl Plugin for GameFlowPlugin {
+    /// Runs gameplay phases in order and skips the whole chain as soon as a pause is pending.
     fn build(&self, app: &mut App) {
         app.init_state::<GameState>()
             .configure_sets(
@@ -81,7 +82,7 @@ impl Plugin for GameFlowPlugin {
                     GameplaySet::FeatureApplication,
                     GameplaySet::AbilityResolution,
                     GameplaySet::GoalEvaluation,
-                    GameplaySet::CameraAndHud,
+                    GameplaySet::Presentation,
                 )
                     .chain()
                     .in_set(GameplayUpdate),
@@ -125,8 +126,8 @@ mod tests {
         log.0.push(GameplaySet::GoalEvaluation);
     }
 
-    fn log_camera_and_hud(mut log: ResMut<RunLog>) {
-        log.0.push(GameplaySet::CameraAndHud);
+    fn log_presentation(mut log: ResMut<RunLog>) {
+        log.0.push(GameplaySet::Presentation);
     }
 
     fn test_app() -> App {
@@ -144,7 +145,7 @@ mod tests {
                     log_feature_application.in_set(GameplaySet::FeatureApplication),
                     log_ability_resolution.in_set(GameplaySet::AbilityResolution),
                     log_goal_evaluation.in_set(GameplaySet::GoalEvaluation),
-                    log_camera_and_hud.in_set(GameplaySet::CameraAndHud),
+                    log_presentation.in_set(GameplaySet::Presentation),
                 ),
             );
         app
@@ -197,7 +198,7 @@ mod tests {
             GameplaySet::FeatureApplication,
             GameplaySet::AbilityResolution,
             GameplaySet::GoalEvaluation,
-            GameplaySet::CameraAndHud,
+            GameplaySet::Presentation,
         ];
         let mut app = test_app();
 

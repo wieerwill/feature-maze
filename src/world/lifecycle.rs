@@ -640,7 +640,7 @@ mod tests {
         player::{PlayerBody, PlayerMovementSegment},
         slow_motion::SlowMotionPlugin,
         state::{GameFlowPlugin, GameState},
-        ui::HudPlugin,
+        ui::{HudPlugin, movement_labels},
         world::{
             level::{
                 BarrierState, CollisionGeometry, LevelDefinition, LevelObject, PresetId, WorldRect,
@@ -806,10 +806,16 @@ mod tests {
         app.update();
     }
 
-    fn fixture_hud_text(app: &mut App) -> Vec<String> {
+    /// Checks for exact text matches anywhere in the fixture, independent of entity order.
+    fn assert_hud_contains(app: &mut App, expected: &[&str]) {
         let world = app.world_mut();
         let mut texts = world.query::<&Text>();
-        texts.iter(world).map(|text| text.0.clone()).collect()
+        for value in expected {
+            assert!(
+                texts.iter(world).any(|text| text.0 == *value),
+                "missing HUD text {value}"
+            );
+        }
     }
 
     fn reset_from_debug_key(app: &mut App) {
@@ -836,10 +842,11 @@ mod tests {
         );
     }
 
+    /// Starts a headless level in play with both keyboard slots ready and time controlled by the test.
     fn m2_fixture_test_app(config: LevelLifecycleConfig) -> (App, LevelDefinition) {
         let definition = load_validated_level(&config).expect("M2 fixture should validate");
         let mut app = App::new();
-        app.add_plugins(StatesPlugin)
+        app.add_plugins((TaskPoolPlugin::default(), StatesPlugin))
             .add_plugins(GameFlowPlugin)
             .add_plugins(AssetPlugin::default())
             .add_plugins(ImagePlugin::default_nearest())
@@ -1790,6 +1797,35 @@ mod tests {
     }
 
     #[test]
+    fn immediate_pause_preserves_the_new_countdown_and_rejoin_updates_controls() {
+        let (mut app, _) = m2_fixture_test_app(LevelLifecycleConfig::default());
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Loading);
+        app.update();
+        app.world_mut()
+            .resource_mut::<LobbyAssignments>()
+            .select_mode(LobbyMode::TwoGamepads);
+        app.world_mut().resource_mut::<LevelTimer>().start(Some(73));
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Playing);
+        app.update();
+        app.update();
+
+        assert_eq!(
+            *app.world().resource::<State<GameState>>().get(),
+            GameState::Paused
+        );
+        assert_hud_contains(&mut app, &["1:13", "OFFLINE"]);
+        app.world_mut()
+            .resource_mut::<LobbyAssignments>()
+            .join_gamepad(Entity::PLACEHOLDER);
+        app.update();
+        assert_hud_contains(&mut app, &["1:13", "STICK/D-PAD", "A"]);
+    }
+
+    #[test]
     fn disposable_schema_fixture_runs_the_m2_feature_loop_and_repeated_reset() {
         let config = LevelLifecycleConfig {
             definition_path: "assets/fixtures/level-schema.tmx".into(),
@@ -1911,11 +1947,14 @@ mod tests {
                 .iter(app.world())
                 .any(|trap| trap.id == trap_id && trap.consumed)
         );
-        let hud = fixture_hud_text(&mut app);
-        assert!(hud.contains(&"Ability: BLUE FIREBALL".to_owned()));
-        assert!(hud.contains(&"Ability: RED FIREBALL".to_owned()));
-        assert!(hud.contains(&"Mana: 100%".to_owned()));
-        assert!(hud.contains(&"Move WASD: Up: S Left: D Down: W Right: A".to_owned()));
+        assert_eq!(
+            movement_labels(app.world_mut(), PlayerId::One),
+            ["S", "D", "W", "A"]
+        );
+        assert_hud_contains(
+            &mut app,
+            &["BLUE FIREBALL", "RED FIREBALL", "100%", "F", "K"],
+        );
         assert_eq!(
             app.world().resource::<Time<Virtual>>().relative_speed(),
             0.35
@@ -1970,7 +2009,7 @@ mod tests {
                 .mana_percent,
             90.0
         );
-        assert!(fixture_hud_text(&mut app).contains(&"Mana: 90%".to_owned()));
+        assert_hud_contains(&mut app, &["90%"]);
         set_frame_delta(&mut app, Duration::from_millis(500));
         let mut barriers = app.world_mut().query::<&BarrierState>();
         assert!(
@@ -2027,6 +2066,10 @@ mod tests {
                     .resource::<CheckpointRuntime>()
                     .activation_state(checkpoint_id),
                 Some(CheckpointActivationState::Available)
+            );
+            assert_eq!(
+                movement_labels(app.world_mut(), PlayerId::One),
+                ["W", "A", "S", "D"]
             );
             let mut level_entities = app.world_mut().query_filtered::<Entity, With<LevelOwned>>();
             assert_eq!(

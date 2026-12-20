@@ -2,9 +2,13 @@ use bevy::{picking::hover::PickingInteraction, prelude::*, ui::UiSystems};
 
 use crate::{
     input::{LobbyAssignments, LobbyMode, MenuCommand, PauseStatus},
+    model::PlayerId,
     state::GameState,
 };
 
+pub(super) const DESIGN_SIZE: Vec2 = Vec2::new(1280., 720.);
+pub(super) const FIRE_RED: Color = Color::srgb(1., 0.4, 0.35);
+pub(super) const FIRE_BLUE: Color = Color::srgb(0.42, 0.68, 1.);
 pub(super) const GOLD: Color = Color::srgb_u8(244, 202, 119);
 pub(super) const IVORY: Color = Color::srgb_u8(255, 247, 218);
 pub(super) const SAGE: Color = Color::srgb_u8(187, 211, 194);
@@ -20,8 +24,9 @@ pub(super) fn plugin(app: &mut App) {
         .add_systems(PostUpdate, update_buttons.before(UiSystems::Prepare));
 }
 
+/// Returns the largest uniform scale that keeps the entire design canvas in the window.
 pub(super) fn menu_scale(window: &Window) -> f32 {
-    (window.width() / 1280.).min(window.height() / 720.)
+    (window.width() / DESIGN_SIZE.x).min(window.height() / DESIGN_SIZE.y)
 }
 
 pub(super) fn backdrop_node() -> Node {
@@ -40,17 +45,68 @@ pub(super) fn backdrop() -> impl Bundle {
     )
 }
 
+/// Keeps menu contents at their design size so the whole menu scales as a unit.
 pub(super) fn panel() -> impl Bundle {
+    framed_panel(Node {
+        padding: UiRect::axes(px(34), px(24)),
+        border: UiRect::all(px(2)),
+        border_radius: BorderRadius::all(px(16)),
+        flex_shrink: 0.,
+        ..column(18.)
+    })
+}
+
+/// Shares the menu and HUD colors while leaving border dimensions to the caller.
+fn framed_panel(node: Node) -> impl Bundle {
+    (node, BackgroundColor(INK), BorderColor::all(GOLD))
+}
+
+/// Positions a panel independently of its siblings and lets pointer input pass through.
+pub(super) fn hud_panel(layout: Node) -> impl Bundle {
+    (
+        framed_panel(Node {
+            position_type: PositionType::Absolute,
+            padding: UiRect::axes(px(14), px(8)),
+            border: UiRect::all(px(2)),
+            border_radius: BorderRadius::all(px(10)),
+            ..layout
+        }),
+        Pickable::IGNORE,
+    )
+}
+
+/// Gives letters and arrows the same minimum width while allowing wider labels.
+pub(super) fn keycap() -> impl Bundle {
     (
         Node {
-            padding: UiRect::axes(px(34), px(24)),
-            border: UiRect::all(px(2)),
-            border_radius: BorderRadius::all(px(16)),
-            flex_shrink: 0.,
-            ..column(18.)
+            min_width: px(28),
+            height: px(26),
+            padding: UiRect::horizontal(px(4)),
+            border: UiRect::all(px(1)),
+            border_radius: BorderRadius::all(px(5)),
+            ..row(0.)
         },
-        BackgroundColor(INK),
-        BorderColor::all(GOLD),
+        BorderColor::all(EDGE),
+        BackgroundColor(LEAF),
+        Pickable::IGNORE,
+    )
+}
+
+/// Crops the idle frame from the player's sprite row and scales it to the requested UI size.
+pub(super) fn portrait(player: PlayerId, sprite_sheet: Handle<Image>, size: f32) -> impl Bundle {
+    let row_top = if player == PlayerId::One { 0. } else { 32. };
+    (
+        Node {
+            width: px(size),
+            height: px(size),
+            ..default()
+        },
+        ImageNode {
+            image: sprite_sheet,
+            rect: Some(Rect::new(0., row_top, 32., row_top + 32.)),
+            ..default()
+        },
+        Pickable::IGNORE,
     )
 }
 
