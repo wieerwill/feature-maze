@@ -1502,6 +1502,7 @@ mod tests {
                 RenderPlugin,
                 render_resource::{PollType, TextureFormat},
                 renderer::RenderDevice,
+                view::window::screenshot::{Screenshot, save_to_disk},
             },
             window::ExitCondition,
             winit::WinitPlugin,
@@ -1520,6 +1521,12 @@ mod tests {
         const WARMUP_FRAMES: usize = 30;
         const MEASURED_FRAMES: usize = 120;
         const SAMPLES: usize = 5;
+
+        let screenshot_dir = std::env::var_os("FEATURE_LABYRINTH_TERRAIN_SCREENSHOT_DIR")
+            .map(std::path::PathBuf::from);
+        if let Some(directory) = &screenshot_dir {
+            std::fs::create_dir_all(directory).expect("screenshot directory should be writable");
+        }
 
         let definition = LevelDefinition::load("assets/fixtures/terrain-shoreline.tmx")
             .expect("terrain performance fixture should parse");
@@ -1686,7 +1693,7 @@ mod tests {
             ));
             world.spawn((
                 Camera2d,
-                RenderTarget::Image(target.into()),
+                RenderTarget::Image(target.clone().into()),
                 Transform::default(),
             ));
         }
@@ -1729,6 +1736,17 @@ mod tests {
                         .unwrap();
                 }
 
+                if sample == 0
+                    && let Some(directory) = &screenshot_dir
+                {
+                    let path = directory.join(format!("terrain-shoreline-{label}.png"));
+                    sub_apps
+                        .main
+                        .world_mut()
+                        .spawn(Screenshot::image(target.clone()))
+                        .observe(save_to_disk(path));
+                }
+
                 let started = Instant::now();
                 for _ in 0..MEASURED_FRAMES {
                     sub_apps.update();
@@ -1747,6 +1765,17 @@ mod tests {
                     .get_mut(label)
                     .unwrap()
                     .push(started.elapsed().as_secs_f64() * 1000.0 / MEASURED_FRAMES as f64);
+            }
+        }
+
+        if let Some(directory) = screenshot_dir {
+            for label in ["plain", "textured"] {
+                assert!(
+                    directory
+                        .join(format!("terrain-shoreline-{label}.png"))
+                        .is_file(),
+                    "the {label} terrain screenshot should be written"
+                );
             }
         }
 
