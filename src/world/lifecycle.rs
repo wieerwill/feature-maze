@@ -84,6 +84,13 @@ pub struct LevelLifecycle {
     handle: Option<Handle<TiledMapAsset>>,
 }
 
+impl LevelLifecycle {
+    /// Music path of the loaded level, relative to `assets/`; `None` means silence.
+    pub fn music_path(&self) -> Option<&str> {
+        self.definition.as_ref()?.music_path.as_deref()
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum LevelLoadStatus {
     #[default]
@@ -121,6 +128,13 @@ impl Plugin for LevelLifecyclePlugin {
                 hide_destroyed_decoration
                     .after(TiledPostUpdateSystems::SyncRender)
                     .run_if(in_state(GameState::Playing)),
+            )
+            .add_systems(
+                OnTransition {
+                    exited: GameState::Paused,
+                    entered: GameState::Lobby,
+                },
+                (reset_config_to_first_level, unload_level),
             )
             .add_systems(OnEnter(GameState::Complete), reset_config_to_first_level)
             .add_systems(OnEnter(GameState::Complete), unload_level);
@@ -612,7 +626,7 @@ mod tests {
     use bevy::{
         app::AppExit,
         ecs::system::{RunSystemOnce, SystemParam},
-        input::gamepad::{GamepadButtonStateChangedEvent, GamepadConnectionEvent},
+        input::mouse::MouseScrollPixelsPerLine,
         prelude::*,
         state::app::StatesPlugin,
         time::{Real, Virtual},
@@ -639,6 +653,7 @@ mod tests {
             ActionEdge, InputGate, InputMappings, LobbyAssignments, LobbyMode, LobbyPlugin,
             MovementTransform, SemanticAction, SemanticActionBuffer,
         },
+        level_timer::{LevelTimer, LevelTimerPlugin},
         model::{
             AbilityKind, AbilitySlot, AbilitySlots, CharacterKind, GameTuning, LevelId, PlayerId,
             StableObjectId,
@@ -646,7 +661,7 @@ mod tests {
         player::{PlayerBody, PlayerMovementSegment},
         slow_motion::SlowMotionPlugin,
         state::{GameFlowPlugin, GameState},
-        ui::HudPlugin,
+        ui::{HudPlugin, movement_labels},
         world::{
             level::{
                 BarrierState, CollisionGeometry, LevelDefinition, LevelObject, PresetId, WorldRect,
@@ -656,6 +671,54 @@ mod tests {
             terrain_rendering::{TERRAIN_BLEND_RENDER_Z, TERRAIN_RENDER_Z},
         },
     };
+
+    #[test]
+    fn music_selection_follows_the_loaded_level() {
+        use bevy::{
+            asset::AssetPlugin,
+            audio::{AudioLoader, AudioPlayer, AudioSource, GlobalVolume},
+            time::TimeUpdateStrategy,
+        };
+
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default(), StatesPlugin))
+            .init_state::<GameState>()
+            .init_resource::<LevelLifecycle>()
+            .init_resource::<GlobalVolume>()
+            .init_asset::<AudioSource>()
+            .init_asset_loader::<AudioLoader>()
+            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs(1)))
+            .add_plugins(crate::audio::GameplayMusicPlugin);
+
+        let mut switch_level = |path| {
+            let definition = LevelDefinition::load(path).unwrap();
+            app.world_mut()
+                .resource_mut::<NextState<GameState>>()
+                .set(GameState::Loading);
+            app.update();
+            app.world_mut().resource_mut::<LevelLifecycle>().definition = Some(definition);
+            app.world_mut()
+                .resource_mut::<NextState<GameState>>()
+                .set(GameState::Playing);
+            app.update();
+            let world = app.world_mut();
+            world
+                .query_filtered::<Entity, With<AudioPlayer>>()
+                .iter(world)
+                .collect::<Vec<_>>()
+        };
+
+        assert!(switch_level("assets/fixtures/level-schema.tmx").is_empty());
+        let first = switch_level("assets/fixtures/doors.tmx");
+        assert_eq!(first.len(), 1);
+        assert_eq!(switch_level("assets/levels/level-001.tmx"), first);
+        assert!(
+            switch_level("assets/levels/level-002.tmx")
+                .iter()
+                .any(|entity| !first.contains(entity))
+        );
+        assert!(switch_level("assets/fixtures/level-schema.tmx").is_empty());
+    }
 
     #[test]
     fn destruction_hides_only_the_stones_decoration_tiles() {
@@ -687,7 +750,7 @@ mod tests {
                     if tile_layer.get_tile(x, y).is_some() {
                         let tile = app.world_mut().spawn(TileVisible(true)).id();
                         storage.set(&TilePos::new(x as u32, map.height - 1 - y as u32), tile);
-                        let covered = layer.name == "Decoration" && x == 14 && y == 34;
+                        let covered = layer.name == "Decoration" && (x, y) == (14, 34);
                         expected.push((tile, covered));
                     }
                 }
@@ -764,21 +827,27 @@ mod tests {
         app.update();
     }
 
-    fn fixture_hud_text(app: &mut App) -> Vec<String> {
+    /// Checks for exact text matches anywhere in the fixture, independent of entity order.
+    fn assert_hud_contains(app: &mut App, expected: &[&str]) {
         let world = app.world_mut();
         let mut texts = world.query::<&Text>();
-        texts.iter(world).map(|text| text.0.clone()).collect()
+        for value in expected {
+            assert!(
+                texts.iter(world).any(|text| text.0 == *value),
+                "missing HUD text {value}"
+            );
+        }
     }
 
     fn reset_from_debug_key(app: &mut App) {
         app.world_mut()
             .resource_mut::<ButtonInput<KeyCode>>()
-            .press(KeyCode::KeyR);
+            .press(KeyCode::F6);
         app.update();
         app.update();
         app.world_mut()
             .resource_mut::<ButtonInput<KeyCode>>()
-            .reset(KeyCode::KeyR);
+            .reset(KeyCode::F6);
         app.world_mut()
             .resource_mut::<NextState<GameState>>()
             .set(GameState::Playing);
@@ -794,10 +863,11 @@ mod tests {
         );
     }
 
+    /// Starts a headless level in play with both keyboard slots ready and time controlled by the test.
     fn m2_fixture_test_app(config: LevelLifecycleConfig) -> (App, LevelDefinition) {
         let definition = load_validated_level(&config).expect("M2 fixture should validate");
         let mut app = App::new();
-        app.add_plugins(StatesPlugin)
+        app.add_plugins((TaskPoolPlugin::default(), StatesPlugin))
             .add_plugins(GameFlowPlugin)
             .add_plugins(AssetPlugin::default())
             .add_plugins(ImagePlugin::default_nearest())
@@ -807,23 +877,26 @@ mod tests {
             .insert_resource(FixtureDefinition(definition.clone()))
             .insert_resource(Time::<Real>::default())
             .insert_resource(Time::<Virtual>::default())
+            .init_resource::<Time>()
             .insert_resource(CollisionGeometry::default())
             .init_resource::<CheckpointRuntime>()
             .init_resource::<LevelLifecycle>()
             .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<MouseScrollPixelsPerLine>()
             .add_message::<AppExit>()
-            .add_message::<GamepadButtonStateChangedEvent>()
-            .add_message::<GamepadConnectionEvent>()
             .add_plugins(LobbyPlugin)
             .add_plugins(AbilityPlugin)
             .add_plugins(FeaturePlugin)
             .add_plugins(CheckpointPlugin)
             .add_plugins(SlowMotionPlugin)
+            .add_plugins(LevelTimerPlugin)
             .add_plugins(GoalPlugin)
             .add_plugins(HudPlugin)
             .add_plugins(DebugPlugin)
             .add_systems(OnEnter(GameState::Loading), spawn_disposable_fixture)
             .add_systems(OnEnter(GameState::Complete), unload_level);
+        app.finish();
+        app.cleanup();
         app.update();
         app.world_mut()
             .resource_mut::<LobbyAssignments>()
@@ -909,6 +982,88 @@ mod tests {
                 Visibility::Visible,
             ));
         }
+    }
+
+    #[test]
+    fn pause_freezes_the_request_frame_even_at_the_goal_and_timer_deadline() {
+        let (mut app, definition) = m2_fixture_test_app(LevelLifecycleConfig::default());
+        let goal = definition
+            .objects
+            .iter()
+            .find_map(|object| match object {
+                LevelObject::Goal { bounds, .. } => Some((bounds.min + bounds.max) / 2.),
+                _ => None,
+            })
+            .unwrap();
+        for player in PlayerId::ALL {
+            set_fixture_player_position(&mut app, player, goal);
+        }
+        let witch = fixture_player_entity(&mut app, PlayerId::One);
+        let world = app.world_mut();
+        world
+            .get_mut::<AbilityResources>(witch)
+            .unwrap()
+            .mana_percent = 50.;
+        world.resource_mut::<LevelTimer>().start(Some(1));
+        world
+            .resource_mut::<Time<Real>>()
+            .advance_by(Duration::from_secs(1));
+        let mut keys = world.resource_mut::<ButtonInput<KeyCode>>();
+        for key in [KeyCode::Escape, KeyCode::F6, KeyCode::KeyW, KeyCode::KeyF] {
+            keys.press(key);
+        }
+        set_frame_delta(&mut app, Duration::from_secs(1));
+
+        let world = app.world_mut();
+        assert!(matches!(
+            world.resource::<NextState<GameState>>(),
+            NextState::Pending(GameState::Paused)
+        ));
+        assert_eq!(world.resource::<LevelTimer>().remaining_seconds(), Some(1.));
+        assert_eq!(
+            world.resource::<LevelLifecycleConfig>().asset_path,
+            DEFAULT_LEVEL_ASSET_PATH
+        );
+        assert_eq!(
+            world.get::<AbilityResources>(witch).unwrap().mana_percent,
+            50.
+        );
+        assert_eq!(world.query::<&Projectile>().iter(world).count(), 0);
+        assert_eq!(
+            world
+                .resource::<crate::input::RawMovementIntent>()
+                .get(PlayerId::One),
+            Vec2::ZERO
+        );
+    }
+
+    #[test]
+    fn returning_from_pause_unloads_the_run_before_the_lobby_preview() {
+        let mut app = App::new();
+        app.add_plugins((StatesPlugin, GameFlowPlugin, super::LevelLifecyclePlugin));
+        app.world_mut()
+            .resource_mut::<LevelLifecycleConfig>()
+            .select_destination("level-003.tmx");
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Paused);
+        app.update();
+        let player = app.world_mut().spawn(LevelOwned).id();
+        app.world_mut().resource_mut::<LevelLifecycle>().status = LevelLoadStatus::Ready;
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Lobby);
+        app.update();
+
+        assert!(app.world().get_entity(player).is_err());
+        assert_eq!(
+            app.world().resource::<LevelLifecycle>().status,
+            LevelLoadStatus::Idle
+        );
+        assert_eq!(
+            app.world().resource::<LevelLifecycleConfig>().asset_path,
+            DEFAULT_LEVEL_ASSET_PATH
+        );
     }
 
     #[test]
@@ -1676,6 +1831,35 @@ mod tests {
     }
 
     #[test]
+    fn immediate_pause_preserves_the_new_countdown_and_rejoin_updates_controls() {
+        let (mut app, _) = m2_fixture_test_app(LevelLifecycleConfig::default());
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Loading);
+        app.update();
+        app.world_mut()
+            .resource_mut::<LobbyAssignments>()
+            .select_mode(LobbyMode::TwoGamepads);
+        app.world_mut().resource_mut::<LevelTimer>().start(Some(73));
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Playing);
+        app.update();
+        app.update();
+
+        assert_eq!(
+            *app.world().resource::<State<GameState>>().get(),
+            GameState::Paused
+        );
+        assert_hud_contains(&mut app, &["1:13", "OFFLINE"]);
+        app.world_mut()
+            .resource_mut::<LobbyAssignments>()
+            .join_gamepad(Entity::PLACEHOLDER);
+        app.update();
+        assert_hud_contains(&mut app, &["1:13", "STICK/D-PAD", "A"]);
+    }
+
+    #[test]
     fn disposable_schema_fixture_runs_the_m2_feature_loop_and_repeated_reset() {
         let config = LevelLifecycleConfig {
             definition_path: "assets/fixtures/level-schema.tmx".into(),
@@ -1797,11 +1981,14 @@ mod tests {
                 .iter(app.world())
                 .any(|trap| trap.id == trap_id && trap.consumed)
         );
-        let hud = fixture_hud_text(&mut app);
-        assert!(hud.contains(&"Ability: BLUE FIREBALL".to_owned()));
-        assert!(hud.contains(&"Ability: RED FIREBALL".to_owned()));
-        assert!(hud.contains(&"Mana: 100%".to_owned()));
-        assert!(hud.contains(&"Move WASD: Up: S Left: D Down: W Right: A".to_owned()));
+        assert_eq!(
+            movement_labels(app.world_mut(), PlayerId::One),
+            ["S", "D", "W", "A"]
+        );
+        assert_hud_contains(
+            &mut app,
+            &["BLUE FIREBALL", "RED FIREBALL", "100%", "F", "K"],
+        );
         assert_eq!(
             app.world().resource::<Time<Virtual>>().relative_speed(),
             0.35
@@ -1856,7 +2043,7 @@ mod tests {
                 .mana_percent,
             90.0
         );
-        assert!(fixture_hud_text(&mut app).contains(&"Mana: 90%".to_owned()));
+        assert_hud_contains(&mut app, &["90%"]);
         set_frame_delta(&mut app, Duration::from_millis(500));
         let mut barriers = app.world_mut().query::<&BarrierState>();
         assert!(
@@ -1913,6 +2100,10 @@ mod tests {
                     .resource::<CheckpointRuntime>()
                     .activation_state(checkpoint_id),
                 Some(CheckpointActivationState::Available)
+            );
+            assert_eq!(
+                movement_labels(app.world_mut(), PlayerId::One),
+                ["W", "A", "S", "D"]
             );
             let mut level_entities = app.world_mut().query_filtered::<Entity, With<LevelOwned>>();
             assert_eq!(

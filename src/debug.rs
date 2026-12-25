@@ -1,17 +1,14 @@
 use bevy::prelude::*;
 
 #[cfg(debug_assertions)]
-use std::path::{Component, Path};
-
-#[cfg(debug_assertions)]
 use crate::{
     features::PendingFeatureRequests,
     model::{AbilityKind, LevelId, PlayerId, PlayerIdentity, StableObjectId},
     player::PlayerBody,
-    state::{GameState, GameplaySet},
+    state::{GameState, GameplayUpdate, no_pause_pending},
     world::{
         level::{CollisionGeometry, FeatureId, LevelObject, WorldRect},
-        lifecycle::{AuthoredLevelObject, LevelLifecycleConfig},
+        lifecycle::AuthoredLevelObject,
         terrain::TerrainId,
         terrain_blending::{TerrainBlendMaterial, TerrainDiagnosticView},
     },
@@ -31,7 +28,6 @@ impl Plugin for DebugPlugin {
     fn build(&self, app: &mut App) {
         #[cfg(debug_assertions)]
         app.init_resource::<DebugSettings>()
-            .add_systems(Startup, select_debug_fixture)
             .add_systems(
                 Update,
                 (
@@ -40,7 +36,8 @@ impl Plugin for DebugPlugin {
                     request_level_reset,
                 )
                     .chain()
-                    .after(GameplaySet::CameraAndHud)
+                    .after(GameplayUpdate)
+                    .run_if(no_pause_pending)
                     .run_if(is_resettable_state),
             )
             .add_systems(
@@ -50,39 +47,6 @@ impl Plugin for DebugPlugin {
         #[cfg(not(debug_assertions))]
         let _ = app;
     }
-}
-
-#[cfg(debug_assertions)]
-fn is_debug_fixture_path(path: &Path) -> bool {
-    path.starts_with("fixtures")
-        && path.extension().is_some_and(|extension| extension == "tmx")
-        && path
-            .components()
-            .all(|component| matches!(component, Component::Normal(_)))
-}
-
-#[cfg(debug_assertions)]
-fn select_debug_fixture(mut config: ResMut<LevelLifecycleConfig>) {
-    let Ok(asset_path) = std::env::var("FEATURE_LABYRINTH_LEVEL") else {
-        return;
-    };
-    if !set_debug_fixture(&mut config, &asset_path) {
-        warn!("Ignoring invalid FEATURE_LABYRINTH_LEVEL fixture path");
-        return;
-    }
-    info!("Using debug fixture {}", config.asset_path);
-}
-
-#[cfg(debug_assertions)]
-fn set_debug_fixture(config: &mut LevelLifecycleConfig, asset_path: &str) -> bool {
-    let path = Path::new(&asset_path);
-    if !is_debug_fixture_path(path) || !Path::new("assets").join(path).is_file() {
-        return false;
-    }
-    let definition_path = format!("assets/{}", path.display());
-    config.asset_path = asset_path.to_owned();
-    config.definition_path = definition_path;
-    true
 }
 
 #[cfg(debug_assertions)]
@@ -238,7 +202,7 @@ fn request_level_reset(
     state: Res<State<GameState>>,
     mut next_state: ResMut<NextState<GameState>>,
 ) {
-    if keyboard.just_pressed(KeyCode::KeyR) {
+    if keyboard.just_pressed(KeyCode::F6) {
         state
             .get()
             .request_transition(GameState::Loading, &mut next_state);
@@ -249,7 +213,7 @@ fn request_level_reset(
 mod tests {
     use bevy::{prelude::*, state::app::StatesPlugin};
 
-    use super::{DebugPlugin, DebugSettings, TerrainDiagnosticView, TerrainId, set_debug_fixture};
+    use super::{DebugPlugin, DebugSettings, TerrainDiagnosticView, TerrainId};
     use crate::{
         features::FeaturePlugin,
         input::{InputGate, InputMappings, MappedMovementIntent, SemanticActionBuffer},
@@ -295,7 +259,7 @@ mod tests {
             }
             app.world_mut()
                 .resource_mut::<ButtonInput<KeyCode>>()
-                .press(KeyCode::KeyR);
+                .press(KeyCode::F6);
             app.update();
             app.update();
             assert_eq!(
@@ -304,7 +268,7 @@ mod tests {
             );
             app.world_mut()
                 .resource_mut::<ButtonInput<KeyCode>>()
-                .reset(KeyCode::KeyR);
+                .reset(KeyCode::F6);
             transition(&mut app, GameState::Loading, GameState::Playing);
         }
     }
@@ -314,7 +278,7 @@ mod tests {
         let mut app = test_app();
         app.world_mut()
             .resource_mut::<ButtonInput<KeyCode>>()
-            .press(KeyCode::KeyR);
+            .press(KeyCode::F6);
         app.update();
         assert_eq!(
             *app.world().resource::<State<GameState>>().get(),
@@ -374,34 +338,6 @@ mod tests {
                 .terrain_weight_channel,
             0
         );
-    }
-
-    #[test]
-    fn debug_fixture_path_only_accepts_tmx_files_inside_fixtures() {
-        assert!(super::is_debug_fixture_path(std::path::Path::new(
-            "fixtures/terrain-shoreline.tmx"
-        )));
-        assert!(!super::is_debug_fixture_path(std::path::Path::new(
-            "levels/level-001.tmx"
-        )));
-        assert!(!super::is_debug_fixture_path(std::path::Path::new(
-            "fixtures/../levels/level-001.tmx"
-        )));
-        assert!(!super::is_debug_fixture_path(std::path::Path::new(
-            "fixtures/terrain-shoreline.png"
-        )));
-    }
-
-    #[test]
-    fn debug_fixture_selection_points_both_loaders_at_the_same_test_map() {
-        let mut config = LevelLifecycleConfig::default();
-
-        assert!(set_debug_fixture(&mut config, "fixtures/level-schema.tmx"));
-        assert_eq!(config.asset_path, "fixtures/level-schema.tmx");
-        assert_eq!(config.definition_path, "assets/fixtures/level-schema.tmx");
-
-        assert!(!set_debug_fixture(&mut config, "levels/level-001.tmx"));
-        assert_eq!(config.asset_path, "fixtures/level-schema.tmx");
     }
 
     #[test]

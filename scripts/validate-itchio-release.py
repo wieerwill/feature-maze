@@ -17,6 +17,18 @@ REQUIRED_FILES = {
     "bevy_nix_template.js",
     "bevy_nix_template_bg.wasm",
     "assets/audio/forest_frolic_loop.ogg",
+    "assets/audio/dirty_shoes_blues.ogg",
+    "assets/audio/breath.ogg",
+    "assets/audio/make_love.ogg",
+    "assets/audio/sfx/CREDITS.md",
+    "assets/audio/sfx/Complete.ogg",
+    "assets/audio/sfx/Fire 3 - Rpg.ogg",
+    "assets/audio/sfx/Heavy glass break 1.ogg",
+    "assets/audio/sfx/Magic Enchantment.ogg",
+    "assets/audio/sfx/Ping Sound Ricochet.ogg",
+    "assets/audio/sfx/Power down - Rpg.ogg",
+    "assets/audio/sfx/Soft Magic Spell Cast Whoosh (Fantasy RPG).ogg",
+    "assets/audio/sfx/UI Button Click.ogg",
     "assets/ancient-courtyard-001.png",
     "assets/player-characters.png",
     "assets/shaders/terrain_blend.wesl",
@@ -76,6 +88,11 @@ def validate_references(files):
             raise ValueError(f"invalid Tiled XML in {path}: {error}") from error
 
         for element in root.iter():
+            if element.tag == "property" and element.get("name") == "music":
+                reference = element.get("value", "")
+                dependency = safe_asset_path("assets/level.tmx", reference)
+                if dependency not in files:
+                    raise ValueError(f"missing case-sensitive music asset: {path} -> {dependency}")
             reference = element.get("source")
             if not reference:
                 continue

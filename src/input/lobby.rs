@@ -1,8 +1,7 @@
-use bevy::{
-    input::{ButtonState, gamepad::GamepadButtonStateChangedEvent},
-    prelude::*,
-};
+use bevy::prelude::*;
 
+use super::devices::GamepadJoinPresses;
+use super::menu::{MenuActions, MenuActivated, MenuCommand};
 use crate::{model::PlayerId, state::GameState};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -19,14 +18,26 @@ pub enum DeviceBinding {
     KeyboardArrows,
 }
 
-#[derive(Resource, Default)]
+#[derive(Resource)]
 pub struct LobbyAssignments {
     pub mode: Option<LobbyMode>,
     slots: [Option<DeviceBinding>; 2],
 }
 
+impl Default for LobbyAssignments {
+    fn default() -> Self {
+        Self {
+            mode: Some(LobbyMode::TwoGamepads),
+            slots: [None, None],
+        }
+    }
+}
+
 impl LobbyAssignments {
     pub fn select_mode(&mut self, mode: LobbyMode) {
+        if self.mode == Some(mode) {
+            return;
+        }
         self.mode = Some(mode);
         self.slots = match mode {
             LobbyMode::TwoGamepads => [None, None],
@@ -67,20 +78,6 @@ impl LobbyAssignments {
         Some(player)
     }
 
-    pub fn rejoin_gamepad(&mut self, player: PlayerId, gamepad: Entity) -> bool {
-        let player_slot = player_index(player);
-        let can_use_gamepad = matches!(self.mode, Some(LobbyMode::TwoGamepads))
-            || (self.mode == Some(LobbyMode::GamepadAndKeyboard) && player == PlayerId::One);
-        if !can_use_gamepad
-            || self.slots[player_slot].is_some()
-            || self.slots.contains(&Some(DeviceBinding::Gamepad(gamepad)))
-        {
-            return false;
-        }
-        self.slots[player_slot] = Some(DeviceBinding::Gamepad(gamepad));
-        true
-    }
-
     pub fn binding(&self, player: PlayerId) -> Option<DeviceBinding> {
         self.slots[player_index(player)]
     }
@@ -97,98 +94,66 @@ fn player_index(player: PlayerId) -> usize {
     }
 }
 
-#[derive(Component)]
-pub(super) struct LobbyStatusText;
-
-pub(super) fn spawn_lobby_status(mut commands: Commands) {
-    commands.spawn((
-        DespawnOnExit(GameState::Lobby),
-        LobbyStatusText,
-        Text::new("Select a mode: 1 two gamepads, 2 gamepad + keyboard, 3 two keyboards"),
-        Node {
-            position_type: PositionType::Absolute,
-            left: px(24),
-            top: px(24),
-            ..default()
-        },
-    ));
-}
+#[derive(Resource, Default)]
+pub(crate) struct CreditsOpen(pub bool);
 
 pub(super) fn read_lobby_input(
-    keyboard: Res<ButtonInput<KeyCode>>,
-    mut gamepad_buttons: MessageReader<GamepadButtonStateChangedEvent>,
+    mut commands: Commands,
+    mut menu: MenuActions,
+    join_presses: GamepadJoinPresses,
     mut assignments: ResMut<LobbyAssignments>,
     mut next_state: ResMut<NextState<GameState>>,
+    mut credits: ResMut<CreditsOpen>,
+    mut exits: MessageWriter<AppExit>,
 ) {
-    if keyboard.just_pressed(KeyCode::Digit1) {
-        assignments.select_mode(LobbyMode::TwoGamepads);
-    } else if keyboard.just_pressed(KeyCode::Digit2) {
-        assignments.select_mode(LobbyMode::GamepadAndKeyboard);
-    } else if keyboard.just_pressed(KeyCode::Digit3) {
-        assignments.select_mode(LobbyMode::TwoKeyboards);
+    let pressed = menu.read();
+    if credits.0 {
+        if pressed(MenuCommand::Back) {
+            commands.trigger(MenuActivated);
+            credits.0 = false;
+        }
+        return;
     }
-
-    for event in gamepad_buttons.read() {
-        if event.button == GamepadButton::South && event.state == ButtonState::Pressed {
-            assignments.join_gamepad(event.entity);
+    if pressed(MenuCommand::Credits) {
+        commands.trigger(MenuActivated);
+        credits.0 = true;
+        return;
+    }
+    if !cfg!(target_arch = "wasm32") && pressed(MenuCommand::Quit) {
+        commands.trigger(MenuActivated);
+        exits.write(AppExit::Success);
+        return;
+    }
+    // Earlier modes win when multiple shortcuts fire together.
+    for mode in [
+        LobbyMode::TwoGamepads,
+        LobbyMode::GamepadAndKeyboard,
+        LobbyMode::TwoKeyboards,
+    ] {
+        if pressed(MenuCommand::SelectMode(mode)) {
+            commands.trigger(MenuActivated);
+            assignments.select_mode(mode);
+            break;
         }
     }
 
-    request_start(
-        keyboard.just_pressed(KeyCode::Space),
-        &assignments,
-        &mut next_state,
-    );
+    for gamepad in join_presses.fresh() {
+        assignments.join_gamepad(gamepad);
+    }
+
+    if request_start(pressed(MenuCommand::Confirm), &assignments, &mut next_state) {
+        commands.trigger(MenuActivated);
+    }
 }
 
 fn request_start(
-    space_pressed: bool,
+    confirm_pressed: bool,
     assignments: &LobbyAssignments,
     next_state: &mut NextState<GameState>,
-) {
-    if space_pressed && assignments.is_ready() {
-        GameState::Lobby.request_transition(GameState::Loading, next_state);
-    }
-}
-
-pub(super) fn update_lobby_status(
-    assignments: Res<LobbyAssignments>,
-    mut texts: Query<&mut Text, With<LobbyStatusText>>,
-) {
-    if !assignments.is_changed() {
-        return;
-    }
-    let mode = match assignments.mode {
-        Some(LobbyMode::TwoGamepads) => "Two gamepads",
-        Some(LobbyMode::GamepadAndKeyboard) => "Gamepad + keyboard",
-        Some(LobbyMode::TwoKeyboards) => "Two keyboards",
-        None => "Select mode with 1, 2, or 3",
-    };
-    let instructions = match assignments.mode {
-        Some(LobbyMode::TwoGamepads) => "Press South on each gamepad to join",
-        Some(LobbyMode::GamepadAndKeyboard) => "Press South to join Witch; keyboard is Druid",
-        Some(LobbyMode::TwoKeyboards) => "WASD is Witch; arrow keys are Druid",
-        None => "1: two gamepads  2: gamepad + keyboard  3: two keyboards",
-    };
-    let slot = |player| match assignments.binding(player) {
-        Some(DeviceBinding::Gamepad(_)) => "ready (gamepad)",
-        Some(DeviceBinding::KeyboardWASD) => "ready (WASD)",
-        Some(DeviceBinding::KeyboardArrows) => "ready (arrows)",
-        None => "waiting",
-    };
-    let start = if assignments.is_ready() {
-        "Press Space to start"
-    } else {
-        "Both players must be ready"
-    };
-    let status = format!(
-        "{mode}\n{instructions}\nWitch: {}\nDruid: {}\n{start}",
-        slot(PlayerId::One),
-        slot(PlayerId::Two)
-    );
-    for mut text in &mut texts {
-        *text = Text::new(status.clone());
-    }
+) -> bool {
+    confirm_pressed
+        && assignments.is_ready()
+        && GameState::Lobby.request_transition(GameState::Loading, next_state)
 }
 
 #[cfg(test)]
@@ -201,9 +166,9 @@ mod tests {
     #[test]
     fn only_supported_modes_can_become_ready() {
         let mut lobby = LobbyAssignments::default();
+        assert_eq!(lobby.mode, Some(LobbyMode::TwoGamepads));
         assert!(!lobby.is_ready());
 
-        lobby.select_mode(LobbyMode::TwoGamepads);
         let mut world = World::new();
         let first = world.spawn_empty().id();
         let second = world.spawn_empty().id();
@@ -267,7 +232,8 @@ mod tests {
         assert!(lobby.join_gamepad(druid_gamepad));
         assert_eq!(lobby.unbind_gamepad(witch_gamepad), Some(PlayerId::One));
         assert!(!lobby.is_ready());
-        assert!(lobby.rejoin_gamepad(PlayerId::One, replacement));
+        assert!(!lobby.join_gamepad(druid_gamepad));
+        assert!(lobby.join_gamepad(replacement));
         assert_eq!(
             lobby.binding(PlayerId::One),
             Some(DeviceBinding::Gamepad(replacement))
@@ -276,11 +242,30 @@ mod tests {
             lobby.binding(PlayerId::Two),
             Some(DeviceBinding::Gamepad(druid_gamepad))
         );
-        assert!(!lobby.rejoin_gamepad(PlayerId::Two, replacement));
+        assert!(!lobby.join_gamepad(replacement));
     }
 
     #[test]
-    fn space_starts_only_after_both_slots_are_ready() {
+    fn reselecting_the_active_mode_keeps_joined_devices() {
+        let mut lobby = LobbyAssignments::default();
+        let mut world = World::new();
+        let gamepad = world.spawn_empty().id();
+        lobby.select_mode(LobbyMode::GamepadAndKeyboard);
+        assert!(lobby.join_gamepad(gamepad));
+
+        lobby.select_mode(LobbyMode::GamepadAndKeyboard);
+        assert_eq!(
+            lobby.binding(PlayerId::One),
+            Some(DeviceBinding::Gamepad(gamepad))
+        );
+
+        lobby.select_mode(LobbyMode::TwoKeyboards);
+        lobby.select_mode(LobbyMode::GamepadAndKeyboard);
+        assert_eq!(lobby.binding(PlayerId::One), None);
+    }
+
+    #[test]
+    fn confirm_starts_only_after_both_slots_are_ready() {
         let mut lobby = LobbyAssignments::default();
         lobby.select_mode(LobbyMode::TwoGamepads);
         let mut next_state = NextState::Unchanged;

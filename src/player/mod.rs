@@ -41,6 +41,7 @@ pub struct PlayerSpriteAnimation {
 pub struct PlayerPlugin;
 
 impl Plugin for PlayerPlugin {
+    /// Runs animation after collision resolution so a fully blocked player stays idle.
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
@@ -48,7 +49,7 @@ impl Plugin for PlayerPlugin {
         )
         .add_systems(
             Update,
-            animate_player_sprites.in_set(GameplaySet::CameraAndHud),
+            animate_player_sprites.in_set(GameplaySet::Presentation),
         );
     }
 }

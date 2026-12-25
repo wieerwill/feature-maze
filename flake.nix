@@ -87,7 +87,8 @@
           with pkgs;
           [
             alsa-lib
-            libudev-zero
+            # gilrs needs the host udev hotplug stream for gamepad disconnects.
+            udev
             vulkan-loader
             wayland
             libxkbcommon

@@ -10,6 +10,7 @@ dev-dynamic-linking = ["bevy/dynamic_linking"]
 [dependencies]
 bevy = "0.20.1"
 bevy_ecs_tiled = { version = "=0.16.0", default-features = false, features = ["render", "png"] }
+bevy_enhanced_input = "0.27.2"
 
 # Fast enough in dev, not awful to iterate.
 [profile.dev]

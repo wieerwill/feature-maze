@@ -23,7 +23,7 @@ impl GameState {
                 | (Self::Playing, Self::Complete)
                 | (Self::Playing | Self::Paused | Self::Complete, Self::Loading)
                 | (Self::Paused, Self::Playing)
-                | (Self::Complete, Self::Lobby)
+                | (Self::Paused | Self::Complete, Self::Lobby)
         )
     }
 
@@ -40,7 +40,7 @@ impl GameState {
 #[derive(SystemSet, Clone, Copy, Debug, Eq, Hash, PartialEq)]
 /// Ordered gameplay phases: device sampling, input mapping, movement/collision,
 /// interactions/triggers, feature application, ability resolution, goal
-/// evaluation, then camera/HUD.
+/// evaluation, then presentation.
 pub enum GameplaySet {
     DeviceSampling,
     InputMapping,
@@ -49,28 +49,44 @@ pub enum GameplaySet {
     FeatureApplication,
     AbilityResolution,
     GoalEvaluation,
-    CameraAndHud,
+    Presentation,
+}
+
+/// State transitions apply next frame, so a pause request must stop this update too.
+#[derive(SystemSet, Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub(crate) struct GameplayUpdate;
+
+pub(crate) fn no_pause_pending(next: Res<NextState<GameState>>) -> bool {
+    !matches!(*next, NextState::Pending(GameState::Paused))
 }
 
 pub struct GameFlowPlugin;
 
 impl Plugin for GameFlowPlugin {
+    /// Runs gameplay phases in order and skips the whole chain as soon as a pause is pending.
     fn build(&self, app: &mut App) {
-        app.init_state::<GameState>().configure_sets(
-            Update,
-            (
-                GameplaySet::DeviceSampling,
-                GameplaySet::InputMapping,
-                GameplaySet::MovementAndCollision,
-                GameplaySet::InteractionsAndTriggerCollection,
-                GameplaySet::FeatureApplication,
-                GameplaySet::AbilityResolution,
-                GameplaySet::GoalEvaluation,
-                GameplaySet::CameraAndHud,
+        app.init_state::<GameState>()
+            .configure_sets(
+                Update,
+                GameplayUpdate
+                    .run_if(in_state(GameState::Playing))
+                    .run_if(no_pause_pending),
             )
-                .chain()
-                .run_if(in_state(GameState::Playing)),
-        );
+            .configure_sets(
+                Update,
+                (
+                    GameplaySet::DeviceSampling,
+                    GameplaySet::InputMapping,
+                    GameplaySet::MovementAndCollision,
+                    GameplaySet::InteractionsAndTriggerCollection,
+                    GameplaySet::FeatureApplication,
+                    GameplaySet::AbilityResolution,
+                    GameplaySet::GoalEvaluation,
+                    GameplaySet::Presentation,
+                )
+                    .chain()
+                    .in_set(GameplayUpdate),
+            );
     }
 }
 
@@ -110,8 +126,8 @@ mod tests {
         log.0.push(GameplaySet::GoalEvaluation);
     }
 
-    fn log_camera_and_hud(mut log: ResMut<RunLog>) {
-        log.0.push(GameplaySet::CameraAndHud);
+    fn log_presentation(mut log: ResMut<RunLog>) {
+        log.0.push(GameplaySet::Presentation);
     }
 
     fn test_app() -> App {
@@ -129,7 +145,7 @@ mod tests {
                     log_feature_application.in_set(GameplaySet::FeatureApplication),
                     log_ability_resolution.in_set(GameplaySet::AbilityResolution),
                     log_goal_evaluation.in_set(GameplaySet::GoalEvaluation),
-                    log_camera_and_hud.in_set(GameplaySet::CameraAndHud),
+                    log_presentation.in_set(GameplaySet::Presentation),
                 ),
             );
         app
@@ -146,8 +162,30 @@ mod tests {
         assert!(GameState::Paused.can_transition_to(GameState::Loading));
         assert!(GameState::Complete.can_transition_to(GameState::Loading));
         assert!(GameState::Complete.can_transition_to(GameState::Lobby));
+        assert!(GameState::Paused.can_transition_to(GameState::Lobby));
         assert!(!GameState::Lobby.can_transition_to(GameState::Playing));
         assert!(!GameState::Paused.can_transition_to(GameState::Complete));
+    }
+
+    #[test]
+    fn pause_requested_before_sampling_skips_every_gameplay_phase() {
+        let mut app = test_app();
+        app.add_systems(
+            Update,
+            (|mut next: ResMut<NextState<GameState>>| {
+                next.set(GameState::Paused);
+            })
+            .before(GameplayUpdate),
+        );
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Playing);
+        app.update();
+        assert_eq!(
+            *app.world().resource::<State<GameState>>().get(),
+            GameState::Playing
+        );
+        assert!(app.world().resource::<RunLog>().0.is_empty());
     }
 
     #[test]
@@ -160,7 +198,7 @@ mod tests {
             GameplaySet::FeatureApplication,
             GameplaySet::AbilityResolution,
             GameplaySet::GoalEvaluation,
-            GameplaySet::CameraAndHud,
+            GameplaySet::Presentation,
         ];
         let mut app = test_app();
 

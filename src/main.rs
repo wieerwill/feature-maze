@@ -35,7 +35,7 @@ fn main() {
                 .set(ImagePlugin::default_nearest())
                 .set(WindowPlugin {
                     primary_window: Some(Window {
-                        title: "Feature Labyrinth - Tiled Fixture".into(),
+                        title: "Feature Maze".into(),
                         resolution: (1280, 720).into(),
                         mode: if cfg!(target_arch = "wasm32") {
                             bevy::window::WindowMode::Windowed
@@ -57,6 +57,7 @@ fn main() {
         .add_plugins(feature_feedback::FeatureFeedbackPlugin)
         .add_plugins(slow_motion::SlowMotionPlugin)
         .add_plugins(audio::GameplayMusicPlugin)
+        .add_plugins(audio::SoundEffectsPlugin)
         .add_plugins(input::LobbyPlugin)
         .add_plugins(player::PlayerPlugin)
         .add_plugins(camera::ViewportPlugin)
@@ -65,5 +66,6 @@ fn main() {
         .add_plugins(level_timer::LevelTimerPlugin)
         .add_plugins(goal::GoalPlugin)
         .add_plugins(ui::HudPlugin)
+        .add_plugins(ui::menus)
         .run();
 }

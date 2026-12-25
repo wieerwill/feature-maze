@@ -1,6 +1,13 @@
+use std::time::Duration;
+
 use bevy::{prelude::*, time::Real};
 
 use crate::state::{GameState, GameplaySet};
+
+#[derive(Resource, Default, Debug, PartialEq, Eq)]
+pub(crate) struct RunTimer {
+    pub elapsed: Duration,
+}
 
 #[derive(Resource, Default, Debug, PartialEq)]
 pub struct LevelTimer {
@@ -33,21 +40,26 @@ pub struct LevelTimerPlugin;
 
 impl Plugin for LevelTimerPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<LevelTimer>().add_systems(
-            Update,
-            tick_level_timer.in_set(GameplaySet::AbilityResolution),
-        );
+        app.init_resource::<LevelTimer>()
+            .init_resource::<RunTimer>()
+            .add_systems(OnEnter(GameState::Lobby), reset_run_timer)
+            .add_systems(Update, tick_timers.in_set(GameplaySet::AbilityResolution));
     }
 }
 
-// Real time, so slow-motion feedback does not stretch the countdown. The gameplay
-// sets only run while Playing, so pause freezes it. This runs before goal
-// evaluation, so reaching the goal on the same frame wins over expiry.
-fn tick_level_timer(
+fn reset_run_timer(mut run: ResMut<RunTimer>) {
+    *run = RunTimer::default();
+}
+
+// Both clocks use real time during play, including slow motion. Goal evaluation
+// runs later, so reaching the goal on the same frame wins over expiry.
+fn tick_timers(
     real_time: Res<Time<Real>>,
     mut timer: ResMut<LevelTimer>,
+    mut run: ResMut<RunTimer>,
     mut next_state: ResMut<NextState<GameState>>,
 ) {
+    run.elapsed += real_time.delta();
     if timer.tick(real_time.delta_secs()) {
         GameState::Playing.request_transition(GameState::Loading, &mut next_state);
     }
@@ -59,8 +71,8 @@ mod tests {
 
     use bevy::{prelude::*, state::app::StatesPlugin, time::Real};
 
-    use super::{LevelTimer, tick_level_timer};
-    use crate::state::GameState;
+    use super::{LevelTimer, LevelTimerPlugin, RunTimer};
+    use crate::state::{GameFlowPlugin, GameState};
 
     #[test]
     fn timer_counts_down_and_reports_expiry_once() {
@@ -84,13 +96,14 @@ mod tests {
     }
 
     #[test]
-    fn expiry_requests_a_level_reload() {
+    fn run_counts_only_playing_time_across_expiry_retry_and_level_change() {
         let mut app = App::new();
-        app.add_plugins(StatesPlugin)
-            .init_state::<GameState>()
-            .insert_resource(Time::<Real>::default())
-            .init_resource::<LevelTimer>()
-            .add_systems(Update, tick_level_timer);
+        app.add_plugins((StatesPlugin, GameFlowPlugin, LevelTimerPlugin))
+            .init_resource::<Time<Real>>();
+        app.update();
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Playing);
         app.world_mut().resource_mut::<LevelTimer>().start(Some(1));
 
         app.world_mut()
@@ -110,5 +123,38 @@ mod tests {
             app.world().resource::<NextState<GameState>>(),
             NextState::Pending(GameState::Loading)
         ));
+        app.update();
+        assert_eq!(
+            app.world().resource::<RunTimer>().elapsed,
+            Duration::from_millis(1100)
+        );
+
+        // Simulate a retry, followed by an untimed level.
+        app.world_mut().resource_mut::<LevelTimer>().start(Some(60));
+        for (state, elapsed_ms) in [
+            (GameState::Playing, 1700),
+            (GameState::Paused, 1700),
+            (GameState::Playing, 2300),
+            (GameState::Loading, 2300),
+            (GameState::Playing, 2900),
+            (GameState::Complete, 2900),
+            (GameState::Lobby, 0),
+        ] {
+            if state == GameState::Loading {
+                app.world_mut().resource_mut::<LevelTimer>().start(None);
+            }
+            app.world_mut()
+                .resource_mut::<NextState<GameState>>()
+                .set(state);
+            app.world_mut()
+                .resource_mut::<Time<Real>>()
+                .advance_by(Duration::from_millis(600));
+            app.update();
+            assert_eq!(
+                app.world().resource::<RunTimer>().elapsed,
+                Duration::from_millis(elapsed_ms),
+                "{state:?}"
+            );
+        }
     }
 }

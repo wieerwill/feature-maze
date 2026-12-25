@@ -3,6 +3,7 @@
  <properties>
   <property name="level_id" type="int" value="88" />
   <property name="initial_preset_id" type="string" value="intro_default" />
+  <property name="music" type="string" value="audio/forest_frolic_loop.ogg" />
  </properties>
  <tileset firstgid="1" source="../tilesets/terrain/terrain-brush.tsx" />
  <tileset firstgid="11" source="../tilesets/door-controls.tsx" />

@@ -6,6 +6,21 @@ default:
 run:
   cargo run
 
+# Start at a production level by number (e.g. just level 3).
+level $NUMBER:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [[ ! "$NUMBER" =~ ^[0-9]{1,3}$ ]]; then
+      echo "Usage: just level NUMBER (e.g. just level 3)" >&2
+      exit 1
+    fi
+    printf -v map 'levels/level-%03d.tmx' "$((10#$NUMBER))"
+    if [[ ! -f "assets/$map" ]]; then
+      echo "Level not found: assets/$map" >&2
+      exit 1
+    fi
+    FEATURE_LABYRINTH_LEVEL="$map" cargo run
+
 watch:
   cargo watch -x run
 

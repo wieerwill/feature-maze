@@ -34,7 +34,7 @@ mkdir -p \
   "$stage/assets/tiles" \
   "$stage/assets/tilesets/doors" \
   "$stage/assets/tilesets/terrain"
-cp assets/audio/forest_frolic_loop.ogg "$stage/assets/audio/"
+cp -R assets/audio/. "$stage/assets/audio/"
 cp assets/levels/*.tmx "$stage/assets/levels/"
 cp assets/shaders/terrain_blend.wesl "$stage/assets/shaders/"
 cp assets/tiles/*.png assets/tiles/terrain-registry.tsv "$stage/assets/tiles/"
