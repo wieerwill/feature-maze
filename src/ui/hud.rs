@@ -247,13 +247,13 @@ fn update_timer_display(
         }));
 }
 
-/// Includes the title for the completion screen, which has no separate timer label.
-pub(crate) fn format_total(seconds: u64) -> String {
+/// Includes the TOTAL label because the victory menu has no separate timer heading.
+pub(super) fn format_total(seconds: u64) -> String {
     format!("TOTAL {}", format_elapsed_time(seconds))
 }
 
-/// Formats completed seconds as `m:ss`, switching to `h:mm:ss` after the first hour.
-fn format_elapsed_time(seconds: u64) -> String {
+/// Formats HUD and leaderboard times as `m:ss`, switching to `h:mm:ss` at one hour.
+pub(super) fn format_elapsed_time(seconds: u64) -> String {
     if seconds >= 3600 {
         format!(
             "{}:{:02}:{:02}",

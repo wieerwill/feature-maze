@@ -1,82 +1,32 @@
-use bevy::{app::AppExit, ecs::system::SystemParam, prelude::*, time::Virtual};
+use bevy::prelude::*;
 
 use super::{
-    LobbyAssignments,
-    devices::{GamepadJoinPresses, PlayerActions},
+    LobbyAssignments, MenuActivated, MenuCommand,
     mapping::GameplayInput,
-    menu::{MenuActions, MenuActivated, MenuCommand},
+    menu::MenuActions,
+    run_menu::{RunControls, RunNavigation},
 };
-use crate::{
-    level_timer::RunTimer,
-    state::{GameState, GameplayUpdate, no_pause_pending},
-    world::lifecycle::LevelLifecycleConfig,
-};
-
-#[derive(Resource, Default, PartialEq, Eq, Debug)]
-pub(crate) enum PauseStatus {
-    WaitingForGamepad,
-    #[default]
-    ReleaseControls,
-    Ready,
-}
-
-#[derive(SystemParam)]
-struct PauseControls<'w, 's> {
-    app_exit: MessageWriter<'w, AppExit>,
-    assignments: ResMut<'w, LobbyAssignments>,
-    status: ResMut<'w, PauseStatus>,
-    join_presses: GamepadJoinPresses<'w, 's>,
-    player_actions: PlayerActions<'w, 's>,
-}
-
-impl PauseControls<'_, '_> {
-    fn rejoin_gamepads(&mut self) -> bool {
-        let mut joined = false;
-        for gamepad in self.join_presses.fresh() {
-            joined |= self.assignments.join_gamepad(gamepad);
-        }
-        joined
-    }
-
-    fn update_status(&mut self) {
-        let joined = self.rejoin_gamepads();
-        // A new binding cannot report held controls until the next input evaluation.
-        self.status.set_if_neq(if !self.assignments.is_ready() {
-            PauseStatus::WaitingForGamepad
-        } else if joined || !self.player_actions.all_neutral() {
-            PauseStatus::ReleaseControls
-        } else {
-            PauseStatus::Ready
-        });
-    }
-}
+use crate::state::{GameState, GameplayUpdate};
 
 pub(super) struct PausePlugin;
 
 impl Plugin for PausePlugin {
+    /// Checks for pause before gameplay so a simultaneous restart cannot override it.
     fn build(&self, app: &mut App) {
-        app.init_resource::<PauseStatus>()
-            .add_systems(
-                Update,
-                handle_playing_input
-                    .before(GameplayUpdate)
-                    .run_if(in_state(GameState::Playing)),
-            )
-            .add_systems(
-                Update,
-                handle_paused_input
-                    .before(super::devices::rebuild_changed_player_bindings)
-                    .run_if(in_state(GameState::Paused)),
-            )
-            .add_systems(
-                Update,
-                restart_with_keyboard
-                    .after(GameplayUpdate)
-                    .run_if(no_pause_pending)
-                    .run_if(in_state(GameState::Playing).or_else(in_state(GameState::Complete))),
-            )
-            .add_systems(OnEnter(GameState::Paused), pause_virtual_time)
-            .add_systems(OnExit(GameState::Paused), resume_virtual_time);
+        app.add_systems(
+            Update,
+            handle_playing_input
+                .before(GameplayUpdate)
+                .run_if(in_state(GameState::Playing)),
+        )
+        .add_systems(
+            Update,
+            handle_paused_input
+                .before(super::devices::rebuild_changed_player_bindings)
+                .run_if(in_state(GameState::Paused)),
+        )
+        .add_systems(OnEnter(GameState::Paused), pause_virtual_time)
+        .add_systems(OnExit(GameState::Paused), resume_virtual_time);
     }
 }
 
@@ -92,62 +42,26 @@ fn handle_playing_input(
     }
 }
 
-fn restart_with_keyboard(
-    menu: MenuActions,
-    state: Res<State<GameState>>,
-    mut level: ResMut<LevelLifecycleConfig>,
-    mut run: ResMut<RunTimer>,
-    mut next_state: ResMut<NextState<GameState>>,
-) {
-    if menu.pressed(MenuCommand::Restart) {
-        restart_game(*state.get(), &mut level, &mut run, &mut next_state);
-    }
-}
-
-fn restart_game(
-    state: GameState,
-    level: &mut LevelLifecycleConfig,
-    run: &mut RunTimer,
-    next: &mut NextState<GameState>,
-) {
-    level.reset_to_first_level();
-    *run = RunTimer::default();
-    state.request_transition(GameState::Loading, next);
-}
-
 fn handle_paused_input(
     mut commands: Commands,
     mut menu: MenuActions,
     mut input: GameplayInput,
-    mut level: ResMut<LevelLifecycleConfig>,
-    mut run: ResMut<RunTimer>,
-    mut controls: PauseControls,
-    mut next_state: ResMut<NextState<GameState>>,
+    mut controls: RunControls,
+    mut navigation: RunNavigation,
 ) {
     let pressed = menu.read();
-    if !cfg!(target_arch = "wasm32") && pressed(MenuCommand::Quit) {
+    if navigation.try_exit(&pressed) {
         commands.trigger(MenuActivated);
-        controls.app_exit.write(AppExit::Success);
         return;
     }
 
-    if pressed(MenuCommand::ReturnToLobby) {
+    controls.refresh();
+    if navigation.try_restart(&controls, &pressed) {
         commands.trigger(MenuActivated);
-        GameState::Paused.request_transition(GameState::Lobby, &mut next_state);
-        return;
-    }
-
-    controls.update_status();
-    if *controls.status != PauseStatus::Ready {
-        return;
-    }
-    if pressed(MenuCommand::Restart) || pressed(MenuCommand::RestartFromPause) {
-        commands.trigger(MenuActivated);
-        restart_game(GameState::Paused, &mut level, &mut run, &mut next_state);
-    } else if pressed(MenuCommand::Confirm) {
+    } else if controls.is_ready() && pressed(MenuCommand::Confirm) {
         commands.trigger(MenuActivated);
         input.clear_until_neutral();
-        GameState::Paused.request_transition(GameState::Playing, &mut next_state);
+        navigation.transition(GameState::Playing);
     }
 }
 
@@ -165,11 +79,10 @@ mod tests {
     use bevy::input::gamepad::{GamepadConnection, GamepadConnectionEvent};
     use bevy::prelude::*;
 
-    use super::PauseStatus;
     use crate::{
         input::{
             ActionEdge, LobbyAssignments, LobbyMode, MappedMovementIntent, RawMovementIntent,
-            SemanticAction, SemanticActionBuffer,
+            RunReadiness, SemanticAction, SemanticActionBuffer,
             mapping::InputGate,
             menu::{MenuCommand, press_menu_for_test},
             test_support::{connect_gamepad, input_app, set_button},
@@ -220,15 +133,15 @@ mod tests {
         app.world_mut().write_message(MenuCommand::Restart);
         app.update();
         assert_eq!(
-            *app.world().resource::<PauseStatus>(),
-            PauseStatus::ReleaseControls
+            *app.world().resource::<RunReadiness>(),
+            RunReadiness::ReleaseControls
         );
 
         app.world_mut()
             .resource_mut::<ButtonInput<KeyCode>>()
             .release(KeyCode::KeyW);
         app.update();
-        assert_eq!(*app.world().resource::<PauseStatus>(), PauseStatus::Ready);
+        assert_eq!(*app.world().resource::<RunReadiness>(), RunReadiness::Ready);
         assert!(matches!(
             app.world().resource::<NextState<GameState>>(),
             NextState::Unchanged
@@ -365,8 +278,8 @@ mod tests {
         app.update();
         app.update();
         assert_eq!(
-            *app.world().resource::<PauseStatus>(),
-            PauseStatus::WaitingForGamepad
+            *app.world().resource::<RunReadiness>(),
+            RunReadiness::WaitingForGamepad
         );
         app.world_mut().write_message(MenuCommand::Confirm);
         app.update();
@@ -375,19 +288,19 @@ mod tests {
         app.world_mut().write_message(MenuCommand::Confirm);
         app.update();
         assert_eq!(
-            *app.world().resource::<PauseStatus>(),
-            PauseStatus::ReleaseControls
+            *app.world().resource::<RunReadiness>(),
+            RunReadiness::ReleaseControls
         );
         app.world_mut().write_message(MenuCommand::Confirm);
         app.update();
         assert_eq!(
-            *app.world().resource::<PauseStatus>(),
-            PauseStatus::ReleaseControls
+            *app.world().resource::<RunReadiness>(),
+            RunReadiness::ReleaseControls
         );
         set_button(&mut app, replacement, GamepadButton::South, 0.);
         app.update();
         app.update();
-        assert_eq!(*app.world().resource::<PauseStatus>(), PauseStatus::Ready);
+        assert_eq!(*app.world().resource::<RunReadiness>(), RunReadiness::Ready);
         assert_eq!(
             *app.world().resource::<State<GameState>>().get(),
             GameState::Paused

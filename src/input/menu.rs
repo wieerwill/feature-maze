@@ -15,9 +15,12 @@ pub(crate) enum MenuCommand {
     Back,
     Pause,
     Restart,
-    RestartFromPause,
+    GamepadRestart,
     ReturnToLobby,
     Quit,
+    EditName,
+    NameKey(usize),
+    SaveScore,
 }
 
 /// Single context reading the keyboard and every connected gamepad.
@@ -69,6 +72,7 @@ pub(super) fn input_plugin(app: &mut App) {
         .add_systems(Startup, spawn_menu_controls);
 }
 
+/// Shares shortcuts across devices. The active game state decides which commands to accept.
 fn spawn_menu_controls(mut commands: Commands) {
     let context = commands
         .spawn((Name::new("Menu controls"), MenuControls, GamepadDevice::Any))
@@ -125,7 +129,7 @@ fn spawn_menu_controls(mut commands: Commands) {
     // Only the keyboard shortcut can restart during active play.
     for (command, binding) in [
         (MenuCommand::Restart, Binding::from(KeyCode::KeyR)),
-        (MenuCommand::RestartFromPause, GamepadButton::West.into()),
+        (MenuCommand::GamepadRestart, GamepadButton::West.into()),
     ] {
         spawn_bound_command::<RestartGame>(&mut commands, context, command, [binding]);
     }
@@ -181,10 +185,15 @@ pub(super) struct MenuActions<'w, 's> {
 }
 
 impl MenuActions<'_, '_> {
-    /// Consume every click, keeping only the last one alongside fresh shortcuts.
+    /// Combines the latest click with fresh shortcuts for menus that treat them alike.
     pub(super) fn read(&mut self) -> impl Fn(MenuCommand) -> bool + '_ {
-        let click = self.clicks.read().last().copied();
+        let click = self.take_latest_click();
         move |command| click == Some(command) || self.pressed(command)
+    }
+
+    /// Consumes all unread clicks and returns the last, even when typing suppresses shortcuts.
+    pub(super) fn take_latest_click(&mut self) -> Option<MenuCommand> {
+        self.clicks.read().last().copied()
     }
 
     pub(super) fn pressed(&self, command: MenuCommand) -> bool {
@@ -343,7 +352,7 @@ mod tests {
                 vec![MenuCommand::Confirm, MenuCommand::Pause],
             ),
             (GamepadButton::Select, vec![MenuCommand::Quit]),
-            (GamepadButton::West, vec![MenuCommand::RestartFromPause]),
+            (GamepadButton::West, vec![MenuCommand::GamepadRestart]),
             (GamepadButton::North, vec![MenuCommand::Credits]),
             (
                 GamepadButton::East,

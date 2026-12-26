@@ -32,15 +32,39 @@ Run `nix develop -c cargo run`, press 3 then Space, and cast with F and K. Check
 
 ### Compare run times
 
-The top-right HUD shows **COUNTDOWN** for the time left on timed levels and **TOTAL** for elapsed time across all levels. TOTAL counts real play time, including slow motion and failed attempts. It stops during pauses and loading. The completion screen keeps the final total visible so you can compare runs. Restarting the game or returning to the lobby clears it.
+The top-right HUD shows **COUNTDOWN** for the time left on timed levels and **TOTAL** for elapsed time across all levels. TOTAL counts real play time, including slow motion and failed attempts. It stops during pauses and loading. The [victory menu](#victory-and-local-leaderboard) shows the final TOTAL. Restarting the game or returning to the lobby clears it.
 
 Run `nix develop -c cargo run`, press 3 and then Space. Pause with Escape and check that both clocks freeze. Resume with Space. Finish a level or let COUNTDOWN run out and check that COUNTDOWN resets while TOTAL continues. Press R to start again at Level 1 with TOTAL at 0:00.
+
+### Victory and local leaderboard
+
+Bring both players into the same final goal at the same time. The victory menu replaces the HUD over the frozen maze. **Start at Level 1 to compete.** A later start shows your TOTAL and the saved leaderboard, with no option to submit a score.
+
+The fastest TOTAL wins. The game drops fractional seconds, so 1:10.1 and 1:10.9 tie. The earlier submission ranks higher. Each saved run counts separately, even if the team name repeats. The board shows the three fastest times and highlights your result. If you finish below third, your rank appears in a separate row.
+
+#### Save a score
+
+1. Type a team name in the focused field. Use up to 20 ASCII letters, digits, spaces, hyphens or apostrophes. The game trims outer spaces and rejects blank names. Backspace removes the last character.
+2. Check the highlighted preview as you type. On an empty board, only rank #1 appears. You can also click the on-screen keys or use the D-pad and South (A). **SP** inserts a space and **Del** removes the last character.
+3. Click **Save Score**, press Enter in the field or press Start. Wait for **Score saved**. The editor closes after one successful save. Leaving before you save discards the preview.
+
+While typing, R and L enter letters. Press Escape to leave the field and enable the shortcuts below. Enter or a click in the field resumes editing. Gamepad shortcuts and menu buttons work even while typing.
+
+| Action | Keyboard | Gamepad |
+| --- | --- | --- |
+| Play Again from Level 1 with the same players | R | West (X) |
+| Return to Lobby to change players | L | East (B) |
+| Quit on desktop | Escape | Select |
+
+**Play Again** requires both players to be connected with movement and cast controls released. If a gamepad disconnects, press South (A) on a replacement to rejoin, then release it. You can still return to the lobby with a missing gamepad.
+
+See [Leaderboard storage and verification](#leaderboard-storage-and-verification) for save locations, errors and test commands.
 
 ### Pause menu
 
 Press Escape or Start during play. Pause and bound gamepad loss take priority over goal completion, timeout, restart and debug reset on the same frame. The game and countdown freeze behind a compact panel that uses the start menu’s buttons. Click Resume or press Space or Start once both players have released movement and cast controls. On desktop, click Quit or press Escape or Select to exit the game.
 
-Press R during play or on the completion screen to start over with the same players. While paused, release both players’ controls and choose **Restart Game**, press R or use gamepad West. This discards the current run and loads Level 1 with its full countdown. To check it, run `nix develop -c just level 3`, start with 3 then Space, wait a few seconds, pause and restart. Both characters should appear at the Level 1 starts with 60 seconds on the clock.
+Press R during play to start over with the same players. While paused, release both players’ controls and choose **Restart Game**, press R or use gamepad West. This discards the current run and loads Level 1 with its full countdown. To check it, run `nix develop -c just level 3`, start with 3 then Space, wait a few seconds, pause and restart. Both characters should appear at the Level 1 starts with 60 seconds on the clock.
 
 Choose **Return to Lobby**, press L or use gamepad East while paused to end the run and change the control setup. This works even if a gamepad is missing. Check that the lobby keeps connected players, shows the Level 1 preview without the gameplay HUD, and starts a fresh Level 1 run when both players are ready.
 
@@ -86,7 +110,7 @@ Fixed 16:9 logical viewport, full screen on native 16:9 display; scale on resize
 
 ### Checkpoints and later game flow
 
-Multiple checkpoints per level; start is an implicit active checkpoint with three revives, no feature on initial spawn. A newly activated checkpoint becomes the current checkpoint, applies its feature once, then captures post-feature state. Later death of either player restores both at that checkpoint with the saved mappings, abilities, barriers and trigger states. Proposed snapshot includes mana/cooldown and authored safe spawn positions; clear transient projectiles. Each restore consumes one charge; the fourth death at the same checkpoint is game over. Charges never roll back. No fallback to older checkpoints (proposed); restore must not retrigger feature. Later additions include a level-number overlay, game-over screen (“You are dead”), restart and quit, top-three highscore plus own rank if outside top three. Score metric remains undecided. Level transition applies next preset; final victory screen is a minimal MVP completion overlay.
+Multiple checkpoints per level; start is an implicit active checkpoint with three revives, no feature on initial spawn. A newly activated checkpoint becomes the current checkpoint, applies its feature once, then captures post-feature state. Later death of either player restores both at that checkpoint with the saved mappings, abilities, barriers and trigger states. Proposed snapshot includes mana/cooldown and authored safe spawn positions; clear transient projectiles. Each restore consumes one charge; the fourth death at the same checkpoint is game over. Charges never roll back. No fallback to older checkpoints (proposed); restore must not retrigger feature. Later additions include a level-number overlay, game-over screen (“You are dead”), restart and quit. Level transitions apply the next preset. The final goal opens the victory menu and local leaderboard.
 
 ## Tiled authoring contract (v1)
 
@@ -233,13 +257,38 @@ Run the app with `nix develop -c cargo run`. The lobby shows `level-001.tmx`, an
 
 Near the south starts, move toward the center to cross the pink trap, then continue north to the red destructible stone. Confirm the Druid’s blue shot leaves it intact. Use the Witch’s red fireball to clear it and reach the checkpoint. Check that the stone tiles disappear while the ground and neighboring decorations remain visible. The trap activates once, rotates both players' movement controls by 180 degrees, runs movement at 0.35x for 0.6 real seconds, and emits the expanding cream ring. Press F6 to reset the level and confirm the stone tiles return and cross the trap again.
 
-For progression, take both players to the goal in `level-001.tmx`; the game loads `level-002.tmx` at its authored starts. Repeat through `level-003.tmx` and `level-004.tmx`; the final goal has no destination and shows the completion overlay. At each goal, enter with only one player and confirm no transition occurs. If one player leaves before the second arrives, the goal should remain inactive. Multiple goals may each name a different sibling destination; if goal areas overlap, the lowest Tiled object ID wins deterministically.
+For progression, take both players to the goal in `level-001.tmx`; the game loads `level-002.tmx` at its authored starts. Repeat through `level-003.tmx` and `level-004.tmx`; the final goal has no destination and shows the victory menu. At each goal, enter with only one player and confirm no transition occurs. If one player leaves before the second arrives, the goal should remain inactive. Multiple goals may each name a different sibling destination; if goal areas overlap, the lowest Tiled object ID wins deterministically.
 
 In development builds, F1 requests the registered `invert_controls` feature, F2 requests `swap_abilities`, and F3 toggles collider outlines for world bounds, solids, traversal areas, barriers, player bodies, and the goal. The feature keys use the regular feature transaction. Press F6 during play or pause to reload only the current level. It reloads the authored starting positions and ability preset, restores barriers, traps, checkpoints, mana, movement mappings, and camera, and preserves joined device bindings. Keep a movement or action control held during reset and confirm it stays gated until all controls are released. Repeat the reset three times after changing gameplay state; entity counts should remain stable and no consumed trigger or destroyed barrier should persist.
 
+## Leaderboard storage and verification
+
+[RunTimer](src/level_timer.rs) records whether the run started at `levels/level-001.tmx` when the lobby enters loading. Retries and level changes preserve that decision. [Goal evaluation](src/goal.rs) enters `GameState::Complete` when both players overlap a goal without a `destination`. The [level loader](src/world/lifecycle.rs) resets the next start to Level 1 immediately and keeps the final map visible until the players leave the menu.
+
+[Leaderboard logic](src/leaderboard.rs) loads the saved times before the [victory menu](src/ui/victory.rs) opens. [Victory input](src/input/victory.rs) edits the highlighted entry in memory and requests a write only on submission. Leaving the menu removes the temporary `Victory` resource.
+
+| Target | Local storage |
+| --- | --- |
+| Desktop | `feature-maze/scores-v1.txt` under the first available root in this order — `LOCALAPPDATA`, `XDG_DATA_HOME`, `~/.local/share` |
+| Browser | `localStorage` key `feature-maze.scores.v1` for the current origin, accessed through the WASM-only `web-sys` dependency |
+
+Both targets use the header `feature-maze-v1` followed by one line per score, with whole seconds and the team name separated by a tab. A missing or empty store starts an empty board.
+
+- **Saving disabled** means the game could not read the store or validate every entry. Check storage access and back up the original data before attempting repairs. The game leaves it untouched.
+- **Could not save locally** leaves the entry editable. Check write access, close competing instances and try saving again. Desktop saves take a nonblocking lock and replace the score file via a temporary file.
+- **Scores changed elsewhere** means the stored data changed since the menu opened. The game refuses the stale write. It reloads scores at the next victory. In a browser, avoid simultaneous saves in different tabs because the check and write are separate operations.
+
+### Verify the victory menu
+
+Run `nix develop -c cargo test --workspace --locked` for automated checks. The [ranking test](src/leaderboard.rs) submits Fox (75 s), Oak (70 s), Fox (70 s) and Bee (80 s) in that order. Expect Oak first, both Fox times next and Bee in fourth.
+
+1. Run `nix develop -c cargo run`, press **3** then **Space**, and finish all four levels. Type `R L`, check the 20-character limit and save once. Confirm the editor disappears.
+2. Relaunch with `nix develop -c just level 4`, press **3** then **Space**, and finish together. Check for **Unranked**, the saved time if it placed in the top three, and no name field.
+3. Choose **Play Again** and check that Level 1 starts with the same players and a fresh TOTAL. On another finish, choose **Return to Lobby** and check that the victory menu disappears. Inspect the menu at 16:9, 4:3 and ultrawide.
+
 ## Input (bevy_enhanced_input)
 
-Device input is read with [`bevy_enhanced_input`](https://docs.rs/bevy_enhanced_input) 0.27 (the release for Bevy 0.20). Code lives in `src/input/devices.rs`; nothing else reads keys or gamepad buttons for player controls. Each character has one context entity whose actions (`MoveAxes`, `MoveDpad`, `CastButton`) are rebuilt when the lobby assigns, replaces, or removes its device: WASD + F, arrows + K, or a specific gamepad (`GamepadDevice::Single`) with left stick, D-pad and South. Each connected gamepad also gets a small join context so a South press is traced to that exact gamepad for lobby join and pause rejoin. Enhanced input mouse sources are disabled. Bevy UI pointer clicks send the same menu commands as keyboard and controller shortcuts. Menu commands (`src/input/menu.rs`) use one context reading the keyboard and any connected gamepad: lobby mode 1/2/3 or D-pad left/up/right, start and resume with Space or Start, pause with Escape or Start, quit while paused on desktop with Escape or Select. Re-selecting the active lobby mode keeps joined devices. The only remaining direct key reads are the development hotkeys in `src/debug.rs` (F1–F6). When Bevy removes a `Gamepad` component, the input plugin clears its player slot in every game state. Play pauses if either slot is empty. The left stick uses the library's radial `DeadZone` (threshold `GameTuning::input_deadzone`) and rescales analog magnitude above it; keyboard and D-pad diagonals come out normalized, and a stick outside the deadzone wins over the D-pad.
+Device input is read with [`bevy_enhanced_input`](https://docs.rs/bevy_enhanced_input) 0.27 (the release for Bevy 0.20). Code lives in `src/input/devices.rs`; nothing else reads keys or gamepad buttons for player controls. Each character has one context entity whose actions (`MoveAxes`, `MoveDpad`, `CastButton`) are rebuilt when the lobby assigns, replaces, or removes its device: WASD + F, arrows + K, or a specific gamepad (`GamepadDevice::Single`) with left stick, D-pad and South. Each connected gamepad also gets a small join context so a South press is traced to that exact gamepad for lobby join and pause rejoin. Enhanced input mouse sources are disabled. Bevy UI pointer clicks send the same menu commands as keyboard and controller shortcuts. Menu commands (`src/input/menu.rs`) use one context reading the keyboard and any connected gamepad: lobby mode 1/2/3 or D-pad left/up/right, start and resume with Space or Start, pause with Escape or Start, quit while paused on desktop with Escape or Select. Re-selecting the active lobby mode keeps joined devices. Victory name entry reads keyboard text and gamepad edges in `src/input/victory.rs`. Development hotkeys live in `src/debug.rs` (F1–F6). When Bevy removes a `Gamepad` component, the input plugin clears its player slot in every game state. Play pauses if either slot is empty. The left stick uses the library's radial `DeadZone` (threshold `GameTuning::input_deadzone`) and rescales analog magnitude above it; keyboard and D-pad diagonals come out normalized, and a stick outside the deadzone wins over the D-pad.
 
 Features act on the semantic output, so they behave the same on every device: movement mappings (rotate/invert) transform the player's movement action value, and any feature, level reset, pause or rebinding gates input until all of that device's controls are released and drops pending cast edges. `cargo test --workspace` covers this with simulated gamepad and keyboard events (`input::devices::tests`). Manual check with hardware: choose lobby mode 1 or 2, press South on the gamepad to join, move with stick and D-pad, cast with South, walk into the `invert_controls` trap and confirm the remap applies and input stays dead until you release the stick and South. Unplug the gamepad to confirm the pause overlay, then press South on a replacement to rejoin. Not yet verified on physical Xbox or other controllers.
 
@@ -283,7 +332,7 @@ For a feature ring check, use those same temporary level paths and activate the 
 
 ## Provisional tuning and open decisions
 
-Use centralized defaults for speed (e.g. 4 tiles/s), tile size (32 world units), viewport (e.g. 32×18 tiles), margin (one tile), slow motion (0.35× for 0.6 real seconds), projectile speed/range/lifetime (8 tiles/s, 12 tiles, 1.5 gameplay seconds), interaction range (one tile), deadzone (0.2). These are implementation defaults, not user-approved balance values. Confirm Q28 reflection behavior, action keys, simultaneous trigger ordering, checkpoint fallback/restore details, score metric and target release platform before final release; none except dependency compatibility and a playable human map blocks core MVP work. Keep these decisions visible in Backlog.md.
+Use centralized defaults for speed (e.g. 4 tiles/s), tile size (32 world units), viewport (e.g. 32×18 tiles), margin (one tile), slow motion (0.35× for 0.6 real seconds), projectile speed/range/lifetime (8 tiles/s, 12 tiles, 1.5 gameplay seconds), interaction range (one tile), deadzone (0.2). These are implementation defaults, not user-approved balance values. Confirm Q28 reflection behavior, action keys, simultaneous trigger ordering, checkpoint fallback/restore details and target release platform before final release; none except dependency compatibility and a playable human map blocks core MVP work. Keep these decisions visible in Backlog.md.
 
 ## Start
 

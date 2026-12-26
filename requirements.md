@@ -132,11 +132,11 @@ Checkpoint activation is MVP; death, snapshot restore and degradation are post-M
 | U-01 | P0/C | Bottom-left and bottom-right player HUDs show current abilities with colors, and full control mappings with arrows/colors. Support up to four ability indicators later. | Compare HUD to actual actions after every feature. |
 | U-02 | P0/D | Show stable character label, mana, action bindings; use labels as well as color for readability. | Inspect at multiple resolutions and after swap. |
 | U-03 | P0/C | Pause overlay on controller loss. | Disconnect and reconnect. |
-| U-04 | P0/D | Minimal completion overlay for first level; debug reset available in development. | Finish and replay. |
+| U-04 | P0/D | At the final goal, show the [victory menu](README.md#victory-and-local-leaderboard) over the frozen level. Keep debug reset available in development. | Replay from Level 1 with the same players, return to the lobby and test Quit on desktop. |
 | U-05 | P1/C | Title screen: Space starts, Escape quits, credits. | Exercise all actions. |
 | U-06 | P1/C | Death screen with English equivalent of 'Ihr seid Tod' (proposed 'You are dead'), restart gameplay and quit. | Exhaust revives; restart and quit. |
-| U-07 | P1/C | Highscore shows top three and own rank if outside top three. | Test ranks inside/outside top three after scoring policy approved. |
-| U-08 | P1/O | Score metric, ties, persistence and victory/death ranking not decided. | Human approval before implementation. |
+| U-07 | P1/C | Show the three fastest times, omitting empty ranks. Highlight the current ranked result and show it separately if it falls below third place. | Check the first entry on an empty board, a top-three finish and a fourth-place finish. |
+| U-08 | P1/C | Only runs that start at Level 1 and reach victory qualify. Teams can save each result locally once under a name of up to 20 characters. Rank by ascending whole-second TOTAL including retries. Earlier submissions win ties. | [Verify persistence](README.md#leaderboard-storage-and-verification), repeat names, ties, unsaved exits and unranked later starts. |
 | U-09 | P0/D | Escape during gameplay opens pause; Space starts when both slots ready. | Verify no accidental quit during gameplay. |
 
 ## 10. Engineering and agent requirements
@@ -200,7 +200,6 @@ Do not treat these as additional confirmed requirements. They are nonblocking un
 | Projectile | Initial 12-tile range; exact speed/lifetime and reflection angle policy to tune. |
 | Checkpoint | No fallback to older checkpoints; mana/cooldown snapshot and paired spawn positions proposed. |
 | Presets | Exact per-level mappings, abilities and feature combinations authored by team. |
-| Highscore | Metric, ties, persistence, rank eligibility undecided. |
 | Presentation | Final art, animation, audio, hazards/enemies and additional abilities deferred; countdown only with separate approval. |
 | Platform | Native desktop remains supported; WASM browser distribution and a self-contained itch.io HTML5 ZIP are mandatory release targets. |
 | Dependencies | Actual flake, Cargo manifests and pinned upstream compatibility require repository verification. |

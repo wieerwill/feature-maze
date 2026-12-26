@@ -54,6 +54,11 @@ impl Default for LevelLifecycleConfig {
 }
 
 impl LevelLifecycleConfig {
+    /// Compares asset paths so an interior `./` in the Level 1 path preserves eligibility.
+    pub(crate) fn is_first_level(&self) -> bool {
+        Path::new(&self.asset_path) == Path::new(DEFAULT_LEVEL_ASSET_PATH)
+    }
+
     pub(crate) fn reset_to_first_level(&mut self) {
         self.definition_path = DEFAULT_LEVEL_DEFINITION_PATH.into();
         self.asset_path = DEFAULT_LEVEL_ASSET_PATH.into();
@@ -112,6 +117,7 @@ pub struct PlayerSpawnId(pub StableObjectId);
 pub struct LevelLifecyclePlugin;
 
 impl Plugin for LevelLifecyclePlugin {
+    /// Resets the next start on victory but keeps the final map behind the menu until exit.
     fn build(&self, app: &mut App) {
         app.init_resource::<LevelLifecycleConfig>()
             .init_resource::<LevelLifecycle>()
@@ -137,7 +143,7 @@ impl Plugin for LevelLifecyclePlugin {
                 (reset_config_to_first_level, unload_level),
             )
             .add_systems(OnEnter(GameState::Complete), reset_config_to_first_level)
-            .add_systems(OnEnter(GameState::Complete), unload_level);
+            .add_systems(OnExit(GameState::Complete), unload_level);
     }
 }
 
@@ -884,6 +890,7 @@ mod tests {
             .init_resource::<ButtonInput<KeyCode>>()
             .init_resource::<MouseScrollPixelsPerLine>()
             .add_message::<AppExit>()
+            .init_resource::<crate::leaderboard::Victory>()
             .add_plugins(LobbyPlugin)
             .add_plugins(AbilityPlugin)
             .add_plugins(FeaturePlugin)
@@ -894,7 +901,7 @@ mod tests {
             .add_plugins(HudPlugin)
             .add_plugins(DebugPlugin)
             .add_systems(OnEnter(GameState::Loading), spawn_disposable_fixture)
-            .add_systems(OnEnter(GameState::Complete), unload_level);
+            .add_systems(OnExit(GameState::Complete), unload_level);
         app.finish();
         app.cleanup();
         app.update();

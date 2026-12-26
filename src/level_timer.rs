@@ -2,11 +2,25 @@ use std::time::Duration;
 
 use bevy::{prelude::*, time::Real};
 
-use crate::state::{GameState, GameplaySet};
+use crate::{
+    state::{GameState, GameplaySet},
+    world::lifecycle::LevelLifecycleConfig,
+};
 
 #[derive(Resource, Default, Debug, PartialEq, Eq)]
 pub(crate) struct RunTimer {
     pub elapsed: Duration,
+    pub ranked: bool,
+}
+
+impl RunTimer {
+    /// Captures ranking eligibility from the starting map before progression changes it.
+    pub(crate) fn starting_at(level: &LevelLifecycleConfig) -> Self {
+        Self {
+            elapsed: Duration::ZERO,
+            ranked: level.is_first_level(),
+        }
+    }
 }
 
 #[derive(Resource, Default, Debug, PartialEq)]
@@ -39,12 +53,25 @@ impl LevelTimer {
 pub struct LevelTimerPlugin;
 
 impl Plugin for LevelTimerPlugin {
+    /// Starts the run clock at lobby departure so retries and level changes preserve the total.
     fn build(&self, app: &mut App) {
         app.init_resource::<LevelTimer>()
             .init_resource::<RunTimer>()
             .add_systems(OnEnter(GameState::Lobby), reset_run_timer)
+            .add_systems(
+                OnTransition {
+                    exited: GameState::Lobby,
+                    entered: GameState::Loading,
+                },
+                start_run_timer,
+            )
             .add_systems(Update, tick_timers.in_set(GameplaySet::AbilityResolution));
     }
+}
+
+/// Uses the lobby's selected level, which may skip Level 1 for a practice run.
+fn start_run_timer(mut run: ResMut<RunTimer>, level: Res<LevelLifecycleConfig>) {
+    *run = RunTimer::starting_at(&level);
 }
 
 fn reset_run_timer(mut run: ResMut<RunTimer>) {
@@ -73,6 +100,34 @@ mod tests {
 
     use super::{LevelTimer, LevelTimerPlugin, RunTimer};
     use crate::state::{GameFlowPlugin, GameState};
+
+    #[test]
+    fn only_a_level_one_start_is_ranked_across_loads() {
+        use crate::world::lifecycle::LevelLifecycleConfig;
+        for (start, ranked) in [
+            ("level-001.tmx", true),
+            ("./level-001.tmx", true),
+            ("level-004.tmx", false),
+        ] {
+            let mut app = App::new();
+            let mut config = LevelLifecycleConfig::default();
+            config.select_destination(start);
+            app.add_plugins((StatesPlugin, GameFlowPlugin, LevelTimerPlugin))
+                .insert_resource(config)
+                .init_resource::<Time<Real>>();
+            app.update();
+            for state in [GameState::Loading, GameState::Playing, GameState::Loading] {
+                app.world_mut()
+                    .resource_mut::<NextState<GameState>>()
+                    .set(state);
+                app.update();
+                assert_eq!(app.world().resource::<RunTimer>().ranked, ranked);
+                app.world_mut()
+                    .resource_mut::<LevelLifecycleConfig>()
+                    .select_destination("level-004.tmx");
+            }
+        }
+    }
 
     #[test]
     fn timer_counts_down_and_reports_expiry_once() {

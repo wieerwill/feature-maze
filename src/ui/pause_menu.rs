@@ -1,8 +1,8 @@
 use bevy::{prelude::*, ui::UiSystems, window::PrimaryWindow};
 
-use super::widgets::*;
+use super::{run_menu, widgets::*};
 use crate::{
-    input::{MenuCommand, PauseStatus},
+    input::{MenuCommand, RunReadiness},
     state::GameState,
 };
 
@@ -16,7 +16,7 @@ pub(super) fn plugin(app: &mut App) {
     app.add_systems(OnEnter(GameState::Paused), spawn_pause_menu)
         .add_systems(
             PostUpdate,
-            (update_hint, scale_panel)
+            (update_hint, update_buttons, scale_panel)
                 .before(UiSystems::Prepare)
                 .run_if(in_state(GameState::Paused)),
         );
@@ -24,12 +24,7 @@ pub(super) fn plugin(app: &mut App) {
 
 fn spawn_pause_menu(mut commands: Commands) {
     commands
-        .spawn((
-            Name::new("Pause menu"),
-            DespawnOnExit(GameState::Paused),
-            backdrop(),
-            ZIndex(200),
-        ))
+        .spawn(run_menu::overlay("Pause menu", GameState::Paused))
         .with_children(|root| {
             root.spawn((PausePanel, panel())).with_children(|card| {
                 card.spawn((
@@ -44,28 +39,21 @@ fn spawn_pause_menu(mut commands: Commands) {
                     "RESUME",
                     "Space  /  Start",
                 ));
-                card.spawn(large_button(
-                    MenuCommand::Restart,
-                    "RESTART GAME",
-                    "R  /  X",
-                ));
-                card.spawn(large_button(
-                    MenuCommand::ReturnToLobby,
-                    "RETURN TO LOBBY",
-                    "L  /  B",
-                ));
-                #[cfg(not(target_arch = "wasm32"))]
-                card.spawn(large_button(MenuCommand::Quit, "QUIT", "Esc  /  Select"));
+                run_menu::spawn_actions(card, large_button, "RESTART GAME");
             });
         });
 }
 
-fn update_hint(status: Res<PauseStatus>, mut hint: Single<&mut Text, With<PauseHint>>) {
-    let message = match *status {
-        PauseStatus::WaitingForGamepad => "Gamepad lost. Press A to rejoin.",
-        PauseStatus::ReleaseControls => "Release player controls to continue.",
-        PauseStatus::Ready => "Both players ready",
-    };
+fn update_buttons(readiness: Res<RunReadiness>, mut buttons: MenuButtons) {
+    buttons.update(|command| run_menu::action_style(command, &readiness));
+}
+
+fn update_hint(status: Res<RunReadiness>, mut hint: Single<&mut Text, With<PauseHint>>) {
+    let message = run_menu::readiness_hint(
+        &status,
+        "Release player controls to continue.",
+        "Both players ready",
+    );
     if hint.0 != message {
         hint.0 = message.into();
     }
@@ -157,7 +145,8 @@ mod tests {
         let mut app = App::new();
         app.add_plugins(StatesPlugin)
             .init_state::<GameState>()
-            .init_resource::<PauseStatus>()
+            .init_resource::<Time<Real>>()
+            .init_resource::<RunReadiness>()
             .add_plugins(plugin);
         app.world_mut().spawn((Window::default(), PrimaryWindow));
         app.update();
@@ -170,7 +159,7 @@ mod tests {
             hints.single(app.world()).unwrap().0,
             "Release player controls to continue."
         );
-        app.insert_resource(PauseStatus::Ready);
+        app.insert_resource(RunReadiness::Ready);
         app.update();
         assert_eq!(hints.single(app.world()).unwrap().0, "Both players ready");
         app.world_mut()

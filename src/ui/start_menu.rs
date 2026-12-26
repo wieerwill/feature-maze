@@ -1,4 +1,4 @@
-use bevy::{prelude::*, window::PrimaryWindow};
+use bevy::prelude::*;
 
 use super::{character_color, character_label, widgets::*};
 use crate::{
@@ -18,22 +18,20 @@ struct Prompt;
 #[derive(Component)]
 struct CreditsPanel;
 
+/// Scales the lobby and credits together until the players leave the lobby.
 pub(super) fn plugin(app: &mut App) {
     app.add_systems(OnEnter(GameState::Lobby), spawn_menu)
         .add_systems(
             Update,
             (scale_menu, update_status, toggle_credits).run_if(in_state(GameState::Lobby)),
         )
-        .add_systems(OnExit(GameState::Lobby), |mut scale: ResMut<UiScale>| {
-            *scale = UiScale::default();
-        });
-}
-
-fn scale_menu(window: Single<&Window, With<PrimaryWindow>>, mut scale: ResMut<UiScale>) {
-    let factor = menu_scale(&window);
-    if factor > 0. && scale.0 != factor {
-        scale.0 = factor;
-    }
+        .add_systems(
+            PostUpdate,
+            update_buttons
+                .before(bevy::ui::UiSystems::Prepare)
+                .run_if(in_state(GameState::Lobby)),
+        )
+        .add_systems(OnExit(GameState::Lobby), reset_menu_scale);
 }
 
 /// Keeps the character visible while the lobby updates the player's device and readiness.
@@ -288,5 +286,40 @@ fn lobby_hint(lobby: &LobbyAssignments, status: LevelLoadStatus) -> &'static str
         "Press A on each gamepad to join"
     } else {
         "Choose a control mode to begin"
+    }
+}
+
+fn update_buttons(lobby: Res<LobbyAssignments>, mut buttons: MenuButtons) {
+    buttons.update(|command| button_style(command, &lobby));
+}
+
+fn button_style(command: MenuCommand, lobby: &LobbyAssignments) -> ButtonStyle {
+    match command {
+        MenuCommand::Confirm if !lobby.is_ready() => ButtonStyle::Disabled,
+        MenuCommand::Confirm => ButtonStyle::Active,
+        MenuCommand::SelectMode(mode) if lobby.mode == Some(mode) => ButtonStyle::Active,
+        _ => ButtonStyle::Normal,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn selection_and_readiness_control_highlighting() {
+        let mut lobby = LobbyAssignments::default();
+        let mode = MenuCommand::SelectMode(LobbyMode::TwoGamepads);
+        assert_eq!(button_style(mode, &lobby), ButtonStyle::Active);
+        assert_eq!(
+            button_style(MenuCommand::Confirm, &lobby),
+            ButtonStyle::Disabled
+        );
+        lobby.select_mode(LobbyMode::TwoKeyboards);
+        assert_eq!(button_style(mode, &lobby), ButtonStyle::Normal);
+        assert_eq!(
+            button_style(MenuCommand::Confirm, &lobby),
+            ButtonStyle::Active
+        );
     }
 }

@@ -462,6 +462,7 @@ dependencies = [
  "bevy",
  "bevy_ecs_tiled",
  "bevy_enhanced_input",
+ "web-sys",
 ]
 
 [[package]]

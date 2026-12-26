@@ -10,6 +10,7 @@ pub mod feature_feedback;
 pub mod features;
 pub mod goal;
 pub mod input;
+mod leaderboard;
 pub mod level_timer;
 pub mod model;
 pub mod player;
@@ -18,6 +19,7 @@ pub mod state;
 pub mod ui;
 pub mod world;
 
+/// Starts the local two-player game with a shared window and nearest-neighbor sprite sampling.
 fn main() {
     let asset_plugin = if cfg!(target_arch = "wasm32") {
         bevy::asset::AssetPlugin {
@@ -65,6 +67,7 @@ fn main() {
         .add_plugins(checkpoint::CheckpointPlugin)
         .add_plugins(level_timer::LevelTimerPlugin)
         .add_plugins(goal::GoalPlugin)
+        .add_plugins(leaderboard::plugin)
         .add_plugins(ui::HudPlugin)
         .add_plugins(ui::menus)
         .run();

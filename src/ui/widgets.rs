@@ -1,10 +1,8 @@
-use bevy::{picking::hover::PickingInteraction, prelude::*, ui::UiSystems};
-
-use crate::{
-    input::{LobbyAssignments, LobbyMode, MenuCommand, PauseStatus},
-    model::PlayerId,
-    state::GameState,
+use bevy::{
+    ecs::system::SystemParam, picking::hover::PickingInteraction, prelude::*, window::PrimaryWindow,
 };
+
+use crate::{input::MenuCommand, model::PlayerId};
 
 pub(super) const DESIGN_SIZE: Vec2 = Vec2::new(1280., 720.);
 pub(super) const FIRE_RED: Color = Color::srgb(1., 0.4, 0.35);
@@ -20,13 +18,26 @@ const ACTIVE: Color = Color::srgb_u8(35, 104, 76);
 const DISABLED: Color = Color::srgb_u8(48, 57, 55);
 
 pub(super) fn plugin(app: &mut App) {
-    app.add_observer(click_button)
-        .add_systems(PostUpdate, update_buttons.before(UiSystems::Prepare));
+    app.add_observer(click_button);
 }
 
 /// Returns the largest uniform scale that keeps the entire design canvas in the window.
 pub(super) fn menu_scale(window: &Window) -> f32 {
     (window.width() / DESIGN_SIZE.x).min(window.height() / DESIGN_SIZE.y)
+}
+
+/// Keeps the last usable scale while the window has zero width or height.
+pub(super) fn scale_menu(window: Single<&Window, With<PrimaryWindow>>, mut scale: ResMut<UiScale>) {
+    let factor = menu_scale(&window);
+    let should_rescale = factor > 0. && scale.0 != factor;
+    if should_rescale {
+        scale.0 = factor;
+    }
+}
+
+/// Restores the global scale on menu exit so the HUD can size itself independently.
+pub(super) fn reset_menu_scale(mut scale: ResMut<UiScale>) {
+    *scale = UiScale::default();
 }
 
 pub(super) fn backdrop_node() -> Node {
@@ -170,6 +181,7 @@ pub(super) fn button(
     sized_button(command, name, shortcut, dimensions)
 }
 
+/// Pairs a menu action with its shortcut in a single click target.
 fn sized_button(
     command: MenuCommand,
     name: &'static str,
@@ -178,6 +190,14 @@ fn sized_button(
 ) -> impl Bundle {
     (
         Name::new(name),
+        button_frame(command, width, height),
+        children![label(name, size, IVORY), label(shortcut, 14., SAGE)],
+    )
+}
+
+/// Supplies a shared click target whose children can be labels, a name field or a single key.
+pub(super) fn button_frame(command: MenuCommand, width: f32, height: f32) -> impl Bundle {
+    (
         command,
         PickingInteraction::None,
         Node {
@@ -189,52 +209,56 @@ fn sized_button(
         },
         BorderColor::all(EDGE),
         BackgroundColor(LEAF),
-        children![label(name, size, IVORY), label(shortcut, 14., SAGE)],
     )
 }
 
-fn update_buttons(
-    time: Res<Time<Real>>,
-    lobby: Res<LobbyAssignments>,
-    pause: Res<PauseStatus>,
-    state: Res<State<GameState>>,
-    mut buttons: Query<(
-        &MenuCommand,
-        &PickingInteraction,
-        &mut BackgroundColor,
-        &mut BorderColor,
-    )>,
-) {
-    let ready = match state.get() {
-        GameState::Lobby => lobby.is_ready(),
-        GameState::Paused => *pause == PauseStatus::Ready,
-        _ => return,
-    };
-    let blend = 1. - (-20. * time.delta_secs()).exp();
-    for (command, interaction, mut fill, mut border) in &mut buttons {
-        let (target, edge) = button_colors(*command, *interaction, ready, lobby.mode);
-        border.set_if_neq(BorderColor::all(edge));
-        fill.0 = fill.0.mix(&target, blend);
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum ButtonStyle {
+    Normal,
+    Active,
+    Disabled,
+    SelectedKey,
+    Focused,
+}
+
+#[derive(SystemParam)]
+pub(super) struct MenuButtons<'w, 's> {
+    time: Res<'w, Time<Real>>,
+    buttons: Query<
+        'w,
+        's,
+        (
+            &'static MenuCommand,
+            &'static PickingInteraction,
+            &'static mut BackgroundColor,
+            &'static mut BorderColor,
+        ),
+    >,
+}
+
+impl MenuButtons<'_, '_> {
+    pub(super) fn update(&mut self, style: impl Fn(MenuCommand) -> ButtonStyle) {
+        let blend = 1. - (-20. * self.time.delta_secs()).exp();
+        for (command, interaction, mut fill, mut border) in &mut self.buttons {
+            let (target, edge) = button_colors(style(*command), *interaction);
+            border.set_if_neq(BorderColor::all(edge));
+            fill.0 = fill.0.mix(&target, blend);
+        }
     }
 }
 
-fn button_colors(
-    command: MenuCommand,
-    interaction: PickingInteraction,
-    ready: bool,
-    selected: Option<LobbyMode>,
-) -> (Color, Color) {
-    let active = match command {
-        MenuCommand::Confirm | MenuCommand::Restart if !ready => return (DISABLED, EDGE),
-        MenuCommand::Confirm => true,
-        MenuCommand::SelectMode(mode) => selected == Some(mode),
-        _ => false,
+fn button_colors(style: ButtonStyle, interaction: PickingInteraction) -> (Color, Color) {
+    let (base, edge) = match style {
+        ButtonStyle::Normal => (LEAF, EDGE),
+        ButtonStyle::Active => (ACTIVE, GOLD),
+        ButtonStyle::Disabled => return (DISABLED, EDGE),
+        ButtonStyle::SelectedKey => return (ACTIVE, GOLD),
+        ButtonStyle::Focused => return (INK, GOLD),
     };
-    let base = if active { ACTIVE } else { LEAF };
     match interaction {
         PickingInteraction::Pressed => (INK, GOLD),
         PickingInteraction::Hovered => (base.mix(&GOLD, 0.22), GOLD),
-        PickingInteraction::None => (base, if active { GOLD } else { EDGE }),
+        PickingInteraction::None => (base, edge),
     }
 }
 
@@ -243,41 +267,24 @@ mod tests {
     use super::*;
 
     #[test]
-    fn selection_and_readiness_control_highlighting() {
-        let mut lobby = LobbyAssignments::default();
-        let mode = MenuCommand::SelectMode(LobbyMode::TwoGamepads);
-        assert_eq!(
-            button_colors(mode, PickingInteraction::None, lobby.is_ready(), lobby.mode),
-            (ACTIVE, GOLD)
-        );
+    fn disabled_and_focused_buttons_keep_their_colors_during_pointer_input() {
         for interaction in [
             PickingInteraction::None,
             PickingInteraction::Hovered,
             PickingInteraction::Pressed,
         ] {
             assert_eq!(
-                button_colors(
-                    MenuCommand::Confirm,
-                    interaction,
-                    lobby.is_ready(),
-                    lobby.mode
-                ),
+                button_colors(ButtonStyle::Disabled, interaction),
                 (DISABLED, EDGE)
             );
+            assert_eq!(
+                button_colors(ButtonStyle::Focused, interaction),
+                (INK, GOLD)
+            );
+            assert_eq!(
+                button_colors(ButtonStyle::SelectedKey, interaction),
+                (ACTIVE, GOLD)
+            );
         }
-        lobby.select_mode(LobbyMode::TwoKeyboards);
-        assert_eq!(
-            button_colors(mode, PickingInteraction::None, lobby.is_ready(), lobby.mode),
-            (LEAF, EDGE)
-        );
-        assert_eq!(
-            button_colors(
-                MenuCommand::Confirm,
-                PickingInteraction::None,
-                lobby.is_ready(),
-                lobby.mode
-            ),
-            (ACTIVE, GOLD)
-        );
     }
 }

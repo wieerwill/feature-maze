@@ -1,18 +1,25 @@
 mod hud;
 mod pause_menu;
+mod run_menu;
 mod start_menu;
+mod victory;
 mod widgets;
 
 use crate::model::CharacterKind;
 use bevy::prelude::*;
 
 pub use hud::HudPlugin;
-pub(crate) use hud::format_total;
 #[cfg(test)]
 pub(crate) use hud::movement_labels;
 
+/// Connects the lobby, pause and victory menus to the same button handling and styling.
 pub fn menus(app: &mut App) {
-    app.add_plugins((widgets::plugin, start_menu::plugin, pause_menu::plugin));
+    app.add_plugins((
+        widgets::plugin,
+        start_menu::plugin,
+        pause_menu::plugin,
+        victory::plugin,
+    ));
 }
 
 fn character_label(character: CharacterKind) -> &'static str {

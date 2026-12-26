@@ -13,7 +13,7 @@ use bevy::{
 use super::LobbyPlugin;
 use crate::{model::GameTuning, state::GameFlowPlugin, world::lifecycle::LevelLifecycleConfig};
 
-/// Headless app with Bevy's real input systems and the full input plugin.
+/// Runs Bevy input headlessly with an in-memory victory board to keep tests off local storage.
 pub(crate) fn input_app() -> App {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, StatesPlugin, InputPlugin))
@@ -21,6 +21,7 @@ pub(crate) fn input_app() -> App {
         .init_resource::<crate::level_timer::RunTimer>()
         .init_resource::<LevelLifecycleConfig>()
         .insert_resource(GameTuning::default())
+        .init_resource::<crate::leaderboard::Victory>()
         .add_plugins(LobbyPlugin);
     app.finish();
     app.cleanup();
