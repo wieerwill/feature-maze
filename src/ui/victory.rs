@@ -1,6 +1,6 @@
 use super::{
     hud::{format_elapsed_time, format_total},
-    run_menu,
+    menu,
     widgets::*,
 };
 use crate::{
@@ -48,7 +48,7 @@ fn spawn_victory_menu(mut commands: Commands, run: Res<RunTimer>, victory: Res<V
     commands
         .spawn((
             VictoryMenu,
-            run_menu::overlay("Victory menu", GameState::Complete),
+            menu::overlay("Victory menu", GameState::Complete),
         ))
         .with_children(|root| {
             root.spawn((
@@ -69,7 +69,7 @@ fn spawn_victory_menu(mut commands: Commands, run: Res<RunTimer>, victory: Res<V
                     }
                 });
                 card.spawn(row(14.)).with_children(|actions| {
-                    run_menu::spawn_actions(actions, button, "PLAY AGAIN");
+                    menu::spawn_actions(actions, button, "PLAY AGAIN");
                 });
                 card.spawn((VictoryText::Controls, label("", 16., SAGE)));
             });
@@ -205,7 +205,7 @@ fn update_buttons(victory: Res<Victory>, readiness: Res<RunReadiness>, mut butto
         MenuCommand::EditName if victory.name_focused => ButtonStyle::Focused,
         MenuCommand::SaveScore if victory.team_name().trim().is_empty() => ButtonStyle::Disabled,
         MenuCommand::SaveScore => ButtonStyle::Active,
-        _ => run_menu::action_style(command, &readiness),
+        _ => menu::action_style(command, *readiness == RunReadiness::Ready),
     });
 }
 
@@ -252,7 +252,7 @@ fn update_victory_menu(
                 "" => "Your Team".into(),
                 team => team.into(),
             },
-            VictoryText::Controls => run_menu::readiness_hint(
+            VictoryText::Controls => menu::readiness_hint(
                 &status,
                 "Release player controls to play again.",
                 editor_hint,

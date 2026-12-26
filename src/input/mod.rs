@@ -5,7 +5,6 @@ mod mapping;
 mod menu;
 mod movement;
 mod pause;
-mod run_menu;
 #[cfg(test)]
 pub(crate) mod test_support;
 mod victory;
@@ -16,9 +15,8 @@ pub use actions::{ActionEdge, SemanticAction, SemanticActionBuffer};
 pub(crate) use lobby::CreditsOpen;
 pub use lobby::{DeviceBinding, LobbyAssignments, LobbyMode};
 pub use mapping::{InputGate, InputMappings, MappedMovementIntent, MovementTransform};
-pub(crate) use menu::{MenuActivated, MenuCommand};
+pub(crate) use menu::{MenuActivated, MenuCommand, RunReadiness};
 pub use movement::RawMovementIntent;
-pub(crate) use run_menu::RunReadiness;
 pub(crate) use victory::{NAME_BACKSPACE, NAME_KEY_COLUMNS, NAME_KEYS};
 
 pub struct LobbyPlugin;
@@ -31,7 +29,6 @@ impl bevy::prelude::Plugin for LobbyPlugin {
         movement::input_plugin(app);
         actions::input_plugin(app);
         mapping::input_plugin(app);
-        run_menu::input_plugin(app);
         victory::input_plugin(app);
         app.add_plugins(pause::PausePlugin);
         app.init_resource::<LobbyAssignments>()

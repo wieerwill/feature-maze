@@ -2,8 +2,7 @@ use bevy::{input::keyboard::KeyboardInput, prelude::*};
 
 use super::{
     MenuCommand,
-    menu::MenuActions,
-    run_menu::{RunControls, RunNavigation},
+    menu::{MenuActions, RunControls, RunNavigation},
 };
 use crate::{leaderboard::Victory, state::GameState};
 

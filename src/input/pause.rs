@@ -3,8 +3,7 @@ use bevy::prelude::*;
 use super::{
     LobbyAssignments, MenuActivated, MenuCommand,
     mapping::GameplayInput,
-    menu::MenuActions,
-    run_menu::{RunControls, RunNavigation},
+    menu::{MenuActions, RunControls, RunNavigation},
 };
 use crate::state::{GameState, GameplayUpdate};
 

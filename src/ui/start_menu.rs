@@ -1,6 +1,6 @@
 use bevy::prelude::*;
 
-use super::{character_color, character_label, widgets::*};
+use super::{character_color, character_label, menu, widgets::*};
 use crate::{
     input::{CreditsOpen, DeviceBinding, LobbyAssignments, LobbyMode, MenuCommand},
     model::PlayerId,
@@ -65,11 +65,7 @@ fn player_slot(player: PlayerId, sprite_sheet: Handle<Image>) -> impl Bundle {
 fn spawn_menu(mut commands: Commands, assets: Res<AssetServer>) {
     let sheet = assets.load(PLAYER_SPRITE_SHEET_PATH);
     commands
-        .spawn((
-            Name::new("Feature Maze start menu"),
-            DespawnOnExit(GameState::Lobby),
-            backdrop(),
-        ))
+        .spawn(menu::overlay("Feature Maze start menu", GameState::Lobby))
         .with_children(|root| {
             root.spawn(title());
             root.spawn(controls_panel(sheet));
@@ -131,15 +127,14 @@ fn controls_panel(sheet: Handle<Image>) -> impl Bundle {
                 ]
             ),
             (Prompt, label("Choose a control mode to begin", 17., IVORY)),
-            large_button(MenuCommand::Confirm, "START GAME", "Space  /  Start")
+            menu::confirm_button("START GAME")
         ],
     )
 }
 
 fn spawn_footer(footer: &mut ChildSpawnerCommands) {
     footer.spawn(button(MenuCommand::Credits, "Credits", "C  /  Y"));
-    #[cfg(not(target_arch = "wasm32"))]
-    footer.spawn(button(MenuCommand::Quit, "Quit", "Esc  /  Select"));
+    menu::spawn_quit(footer, button, "Quit");
 }
 
 fn credits_overlay() -> impl Bundle {
@@ -295,10 +290,8 @@ fn update_buttons(lobby: Res<LobbyAssignments>, mut buttons: MenuButtons) {
 
 fn button_style(command: MenuCommand, lobby: &LobbyAssignments) -> ButtonStyle {
     match command {
-        MenuCommand::Confirm if !lobby.is_ready() => ButtonStyle::Disabled,
-        MenuCommand::Confirm => ButtonStyle::Active,
         MenuCommand::SelectMode(mode) if lobby.mode == Some(mode) => ButtonStyle::Active,
-        _ => ButtonStyle::Normal,
+        _ => menu::action_style(command, lobby.is_ready()),
     }
 }
 

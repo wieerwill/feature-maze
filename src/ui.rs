@@ -1,6 +1,6 @@
 mod hud;
+mod menu;
 mod pause_menu;
-mod run_menu;
 mod start_menu;
 mod victory;
 mod widgets;

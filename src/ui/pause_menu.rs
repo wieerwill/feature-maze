@@ -1,10 +1,7 @@
 use bevy::{prelude::*, ui::UiSystems, window::PrimaryWindow};
 
-use super::{run_menu, widgets::*};
-use crate::{
-    input::{MenuCommand, RunReadiness},
-    state::GameState,
-};
+use super::{menu, widgets::*};
+use crate::{input::RunReadiness, state::GameState};
 
 #[derive(Component)]
 struct PausePanel;
@@ -24,7 +21,7 @@ pub(super) fn plugin(app: &mut App) {
 
 fn spawn_pause_menu(mut commands: Commands) {
     commands
-        .spawn(run_menu::overlay("Pause menu", GameState::Paused))
+        .spawn(menu::overlay("Pause menu", GameState::Paused))
         .with_children(|root| {
             root.spawn((PausePanel, panel())).with_children(|card| {
                 card.spawn((
@@ -34,22 +31,18 @@ fn spawn_pause_menu(mut commands: Commands) {
                         (PauseHint, label("", 17., IVORY))
                     ],
                 ));
-                card.spawn(large_button(
-                    MenuCommand::Confirm,
-                    "RESUME",
-                    "Space  /  Start",
-                ));
-                run_menu::spawn_actions(card, large_button, "RESTART GAME");
+                card.spawn(menu::confirm_button("RESUME"));
+                menu::spawn_actions(card, large_button, "RESTART GAME");
             });
         });
 }
 
 fn update_buttons(readiness: Res<RunReadiness>, mut buttons: MenuButtons) {
-    buttons.update(|command| run_menu::action_style(command, &readiness));
+    buttons.update(|command| menu::action_style(command, *readiness == RunReadiness::Ready));
 }
 
 fn update_hint(status: Res<RunReadiness>, mut hint: Single<&mut Text, With<PauseHint>>) {
-    let message = run_menu::readiness_hint(
+    let message = menu::readiness_hint(
         &status,
         "Release player controls to continue.",
         "Both players ready",
@@ -75,7 +68,7 @@ mod tests {
     use super::*;
     use crate::{
         input::{
-            DeviceBinding, LobbyAssignments,
+            DeviceBinding, LobbyAssignments, MenuCommand,
             test_support::{connect_gamepad, input_app},
         },
         model::PlayerId,

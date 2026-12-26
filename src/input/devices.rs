@@ -302,8 +302,8 @@ pub(super) struct GamepadJoinPresses<'w, 's> {
 }
 
 impl GamepadJoinPresses<'_, '_> {
-    /// Sorted by entity so simultaneous presses join in a deterministic order.
-    pub(super) fn fresh(&self) -> Vec<Entity> {
+    /// Apply every fresh press in entity order and report whether any slot was filled.
+    pub(super) fn apply(&self, assignments: &mut ResMut<LobbyAssignments>) -> bool {
         let mut gamepads: Vec<Entity> = self
             .presses
             .iter()
@@ -312,7 +312,11 @@ impl GamepadJoinPresses<'_, '_> {
             .map(|pad| pad.0)
             .collect();
         gamepads.sort();
-        gamepads
+        let mut joined = false;
+        for gamepad in gamepads {
+            joined |= assignments.join_gamepad(gamepad);
+        }
+        joined
     }
 }
 

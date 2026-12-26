@@ -137,9 +137,7 @@ pub(super) fn read_lobby_input(
         }
     }
 
-    for gamepad in join_presses.fresh() {
-        assignments.join_gamepad(gamepad);
-    }
+    join_presses.apply(&mut assignments);
 
     if request_start(pressed(MenuCommand::Confirm), &assignments, &mut next_state) {
         commands.trigger(MenuActivated);
