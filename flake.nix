@@ -125,7 +125,7 @@
         mkBevyShell = extraPackages: pkgs.mkShell {
           packages = corePackages ++ extraPackages ++ linuxLibs;
 
-          LD_LIBRARY_PATH = lib.optionalString pkgs.stdenv.hostPlatform.isLinux (
+          BEVY_LD_LIBRARY_PATH = lib.optionalString pkgs.stdenv.hostPlatform.isLinux (
             lib.makeLibraryPath linuxLibs + ":/run/opengl-driver/lib"
           );
 
