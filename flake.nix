@@ -99,6 +99,19 @@
           ]
         );
 
+        bevyLibraryPath = lib.optionalString pkgs.stdenv.hostPlatform.isLinux (
+          lib.makeLibraryPath linuxLibs + ":/run/opengl-driver/lib"
+        );
+
+        # Expose the Bevy runtime libraries only to cargo and the processes it
+        # launches, leaving LD_LIBRARY_PATH untouched for other applications.
+        cargoWithBevyLibs = pkgs.writeShellScriptBin "cargo" ''
+          if [ -n "${bevyLibraryPath}" ]; then
+            export LD_LIBRARY_PATH="${bevyLibraryPath}''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          fi
+          exec "${rustToolchain}/bin/cargo" "$@"
+        '';
+
         corePackages = with pkgs; [
           rustToolchain
           pkg-config
@@ -125,11 +138,10 @@
         mkBevyShell = extraPackages: pkgs.mkShell {
           packages = corePackages ++ extraPackages ++ linuxLibs;
 
-          BEVY_LD_LIBRARY_PATH = lib.optionalString pkgs.stdenv.hostPlatform.isLinux (
-            lib.makeLibraryPath linuxLibs + ":/run/opengl-driver/lib"
-          );
-
           shellHook = ''
+            ${lib.optionalString pkgs.stdenv.hostPlatform.isLinux ''
+              export PATH="${cargoWithBevyLibs}/bin:$PATH"
+            ''}
             export RUST_SRC_PATH="${rustToolchain}/lib/rustlib/src/rust/library"
             export LIBCLANG_PATH="${pkgs.llvmPackages.libclang.lib}/lib"
             export CARGO_INCREMENTAL=1
