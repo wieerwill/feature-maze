@@ -490,7 +490,7 @@ mod tests {
             let world = app.world_mut();
             let mut mappings = world.resource_mut::<InputMappings>();
             mappings.set_movement(PlayerId::One, MovementTransform::Rotate180);
-            mappings.set_movement(PlayerId::Two, MovementTransform::Rotate90);
+            mappings.set_movement(PlayerId::Two, MovementTransform::Rotate180);
             set_button(&mut app, gamepad, GamepadButton::South, 1.0);
         }
         app.update();
@@ -519,7 +519,7 @@ mod tests {
             .press(KeyCode::ArrowUp);
         app.update();
         assert_eq!(mapped(&app, PlayerId::One), Vec2::NEG_Y);
-        assert_eq!(mapped(&app, PlayerId::Two), Vec2::NEG_X);
+        assert_eq!(mapped(&app, PlayerId::Two), Vec2::NEG_Y);
     }
 
     #[test]

@@ -129,17 +129,6 @@ pub enum LevelObject {
         feature_id: FeatureId,
         bounds: WorldRect,
     },
-    Checkpoint {
-        id: StableObjectId,
-        feature_id: FeatureId,
-        bounds: WorldRect,
-    },
-    Respawn {
-        id: StableObjectId,
-        checkpoint_id: u32,
-        character: CharacterKind,
-        position: Vec2,
-    },
     Goal {
         id: StableObjectId,
         bounds: WorldRect,
@@ -264,9 +253,6 @@ impl LevelDefinition {
         let features: HashSet<_> = feature_ids.iter().copied().collect();
         let mut ids = HashSet::new();
         let mut spawns = HashSet::new();
-        let mut respawns: HashMap<u32, HashSet<CharacterKind>> = HashMap::new();
-        let mut duplicate_respawns = HashSet::new();
-        let mut checkpoints = HashSet::new();
         let door_ids: HashSet<_> = self
             .objects
             .iter()
@@ -311,7 +297,6 @@ impl LevelDefinition {
                 | LevelObject::Door { bounds, .. }
                 | LevelObject::Button { bounds, .. }
                 | LevelObject::Trap { bounds, .. }
-                | LevelObject::Checkpoint { bounds, .. }
                 | LevelObject::Goal { bounds, .. } => {
                     if bounds.min.x < map_min.x
                         || bounds.min.y < map_min.y
@@ -334,16 +319,12 @@ impl LevelDefinition {
                         ));
                     }
                     match object {
-                        LevelObject::Trap { feature_id, .. }
-                        | LevelObject::Checkpoint { feature_id, .. } => {
+                        LevelObject::Trap { feature_id, .. } => {
                             if !features.contains(feature_id.as_str()) {
                                 return Err(format!(
                                     "{context}: unknown feature_id '{}'",
                                     feature_id.as_str()
                                 ));
-                            }
-                            if matches!(object, LevelObject::Checkpoint { .. }) {
-                                checkpoints.insert(id);
                             }
                         }
                         LevelObject::Goal { destination, .. } => {
@@ -376,28 +357,6 @@ impl LevelDefinition {
                         _ => {}
                     }
                 }
-                LevelObject::Respawn {
-                    checkpoint_id,
-                    character,
-                    position,
-                    ..
-                } => {
-                    if !tile_center(*position, map_min) {
-                        return Err(format!("{context}: respawn must be at a tile center"));
-                    }
-                    if !safe_player_position(*position, map_min, map_max, &self.objects) {
-                        return Err(format!(
-                            "{context}: respawn body is outside bounds or overlaps a solid object"
-                        ));
-                    }
-                    if !respawns
-                        .entry(*checkpoint_id)
-                        .or_default()
-                        .insert(*character)
-                    {
-                        duplicate_respawns.insert(*checkpoint_id);
-                    }
-                }
             }
         }
 
@@ -422,22 +381,6 @@ impl LevelDefinition {
                 "unknown initial_preset_id '{}'",
                 self.initial_preset.as_str()
             )));
-        }
-        for checkpoint_id in checkpoints {
-            if duplicate_respawns.contains(&checkpoint_id)
-                || respawns.get(&checkpoint_id)
-                    != Some(&HashSet::from([CharacterKind::Witch, CharacterKind::Druid]))
-            {
-                return Err(format!(
-                    "{} object {checkpoint_id}: checkpoint requires one Witch and one Druid respawn",
-                    self.source
-                ));
-            }
-        }
-        for checkpoint_id in respawns.keys() {
-            if !self.objects.iter().any(|object| matches!(object, LevelObject::Checkpoint { id, .. } if id.object() == *checkpoint_id)) {
-                return Err(format!("{} object {checkpoint_id}: respawn references an unknown checkpoint", self.source));
-            }
         }
         Ok(())
     }
@@ -590,8 +533,7 @@ impl LevelDefinition {
                         ("Gameplay", "Spawn") => &["character"],
                         ("Gameplay", "Barrier" | "Destructible" | "Door") => &["color"],
                         ("Gameplay", "Button") => &["door_id"],
-                        ("Gameplay", "Trap" | "Checkpoint") => &["feature_id"],
-                        ("Gameplay", "Respawn") => &["checkpoint_id", "character"],
+                        ("Gameplay", "Trap") => &["feature_id"],
                         (layer, class) => {
                             return Err(format!("{context}: unsupported class {class} on {layer}"));
                         }
@@ -656,21 +598,6 @@ impl LevelDefinition {
                         feature_id: feature_property(&object.properties, &context)?,
                         bounds: rectangle_bounds(map, tiled_position, &object.shape, &context)?,
                     }),
-                    ("Gameplay", "Checkpoint") => objects.push(LevelObject::Checkpoint {
-                        id,
-                        feature_id: feature_property(&object.properties, &context)?,
-                        bounds: rectangle_bounds(map, tiled_position, &object.shape, &context)?,
-                    }),
-                    ("Gameplay", "Respawn") => objects.push(LevelObject::Respawn {
-                        id,
-                        checkpoint_id: integer_property(
-                            &object.properties,
-                            "checkpoint_id",
-                            &context,
-                        )?,
-                        character: character_property(&object.properties, &context)?,
-                        position: point_position(map, tiled_position, &object.shape, &context)?,
-                    }),
                     ("Gameplay", "Goal") => objects.push(LevelObject::Goal {
                         id,
                         bounds: rectangle_bounds(map, tiled_position, &object.shape, &context)?,
@@ -717,8 +644,6 @@ impl LevelObject {
             | Self::Door { id, .. }
             | Self::Button { id, .. }
             | Self::Trap { id, .. }
-            | Self::Checkpoint { id, .. }
-            | Self::Respawn { id, .. }
             | Self::Goal { id, .. } => *id,
         }
     }
@@ -1071,7 +996,7 @@ mod tests {
         )));
         assert!(level.objects.iter().any(|object| matches!(
             object,
-            LevelObject::Checkpoint { feature_id, .. } if feature_id.as_str() == "swap_abilities"
+            LevelObject::Trap { feature_id, .. } if feature_id.as_str() == "swap_abilities"
         )));
         assert!(level.objects.iter().any(|object| matches!(
             object,
@@ -1092,14 +1017,6 @@ mod tests {
             object,
             LevelObject::Traversal {
                 character: CharacterKind::Druid,
-                ..
-            }
-        )));
-        assert!(level.objects.iter().any(|object| matches!(
-            object,
-            LevelObject::Respawn {
-                checkpoint_id: 6,
-                character: CharacterKind::Witch,
                 ..
             }
         )));
@@ -1312,10 +1229,6 @@ mod tests {
                 .iter()
                 .any(|object| matches!(object, LevelObject::Destructible { id, color: AbilityKind::RedFireball, .. } if id.object() == 42))
         );
-        assert!(!level.objects.iter().any(|object| matches!(
-            object,
-            LevelObject::Checkpoint { .. } | LevelObject::Respawn { .. }
-        )));
         assert_eq!(
             geometry.bounds,
             Some(WorldRect {
@@ -1345,7 +1258,7 @@ mod tests {
                 } => Some(*id),
                 _ => None,
             })
-            .expect("red destructible on the checkpoint approach");
+            .expect("red destructible on the approach");
         let spawn = |character| {
             level
                 .objects
@@ -1545,6 +1458,23 @@ mod tests {
         )
         .expect_err("missing external tileset must fail to load");
         assert!(error.contains("missing-asset.tmx"), "{error}");
+    }
+
+    #[test]
+    fn removed_checkpoint_and_respawn_classes_are_rejected() {
+        for (class, path) in [
+            (
+                "Checkpoint",
+                "assets/fixtures/invalid/removed-checkpoint.tmx",
+            ),
+            ("Respawn", "assets/fixtures/invalid/removed-respawn.tmx"),
+        ] {
+            let error = LevelDefinition::load(path).unwrap_err();
+            assert!(
+                error.contains(&format!("object 1: unsupported class {class} on Gameplay")),
+                "{error}"
+            );
+        }
     }
 
     #[test]

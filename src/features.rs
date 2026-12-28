@@ -535,26 +535,6 @@ mod tests {
                 AbilitySlots::starting_for(CharacterKind::Druid),
             ],
         );
-        {
-            let mut config = app.world_mut().resource_mut::<LevelLifecycleConfig>();
-            for (name, transform) in [
-                ("rotate_90", MovementTransform::Rotate90),
-                ("rotate_180", MovementTransform::Rotate180),
-            ] {
-                config.feature_registry.features.insert(
-                    FeatureId::new(name),
-                    FeatureDefinition {
-                        player_effects: [
-                            PlayerFeatureEffect {
-                                movement: Some(transform),
-                            },
-                            PlayerFeatureEffect::default(),
-                        ],
-                        ability_exchange: None,
-                    },
-                );
-            }
-        }
         for (trigger_id, feature_id) in requests {
             app.world_mut()
                 .resource_mut::<PendingFeatureRequests>()
@@ -609,7 +589,7 @@ mod tests {
         let definition = FeatureDefinition {
             player_effects: [
                 PlayerFeatureEffect {
-                    movement: Some(MovementTransform::Rotate90),
+                    movement: Some(MovementTransform::Rotate180),
                 },
                 PlayerFeatureEffect { movement: None },
             ],
@@ -618,7 +598,7 @@ mod tests {
 
         assert_eq!(
             definition.player_effects[0].movement,
-            Some(MovementTransform::Rotate90)
+            Some(MovementTransform::Rotate180)
         );
         assert_eq!(definition.player_effects[1].movement, None);
         assert_eq!(
@@ -670,17 +650,10 @@ mod tests {
     #[test]
     fn unmentioned_movement_mappings_are_preserved() {
         let mut initial = InputMappings::default();
-        initial.set_movement(PlayerId::One, MovementTransform::Rotate90);
-        initial.set_movement(PlayerId::Two, MovementTransform::InvertY);
-        let definition = FeatureDefinition {
-            player_effects: [
-                PlayerFeatureEffect {
-                    movement: Some(MovementTransform::Rotate180),
-                },
-                PlayerFeatureEffect { movement: None },
-            ],
-            ability_exchange: None,
-        };
+        initial.set_movement(PlayerId::Two, MovementTransform::Rotate180);
+        let definition = FeatureRegistry::default()
+            .feature(&FeatureId::new("swap_abilities"))
+            .unwrap();
         let slots = [
             AbilitySlots::starting_for(CharacterKind::Witch),
             AbilitySlots::starting_for(CharacterKind::Druid),
@@ -688,15 +661,8 @@ mod tests {
 
         let prepared = prepare_feature_state(definition, initial, slots);
 
-        assert_eq!(
-            prepared.mappings.movement(PlayerId::One),
-            MovementTransform::Rotate180
-        );
-        assert_eq!(
-            prepared.mappings.movement(PlayerId::Two),
-            MovementTransform::InvertY
-        );
-        assert_eq!(prepared.slots, slots);
+        assert_eq!(prepared.mappings, initial);
+        assert_eq!(prepared.slots, [slots[1], slots[0]]);
     }
 
     #[test]
@@ -711,7 +677,7 @@ mod tests {
         let partner_resources_before = *app.world().get::<AbilityResources>(players[1]).unwrap();
         app.world_mut()
             .resource_mut::<InputMappings>()
-            .set_movement(PlayerId::Two, MovementTransform::InvertY);
+            .set_movement(PlayerId::Two, MovementTransform::Rotate180);
         app.world_mut()
             .resource_mut::<MappedMovementIntent>()
             .set_for_test(PlayerId::One, Vec2::X);
@@ -785,7 +751,7 @@ mod tests {
             app.world()
                 .resource::<InputMappings>()
                 .movement(PlayerId::Two),
-            MovementTransform::InvertY
+            MovementTransform::Rotate180
         );
         assert_eq!(
             app.world()
@@ -860,8 +826,8 @@ mod tests {
 
     #[test]
     fn reversing_distinct_trigger_requests_keeps_commit_state_and_event_order() {
-        let forward = run_requests(&[(20, "rotate_180"), (10, "rotate_90")]);
-        let reverse = run_requests(&[(10, "rotate_90"), (20, "rotate_180")]);
+        let forward = run_requests(&[(20, "invert_controls"), (10, "swap_abilities")]);
+        let reverse = run_requests(&[(10, "swap_abilities"), (20, "invert_controls")]);
 
         assert_eq!(forward, reverse);
         assert_eq!(

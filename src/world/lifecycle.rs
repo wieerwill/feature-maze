@@ -7,7 +7,6 @@ use std::path::Path;
 
 use crate::{
     abilities::AbilityResources,
-    checkpoint::{AuthoredCheckpoint, CheckpointRuntime},
     doors::{
         BLUE_DOOR_IMAGE, BUTTON_PRESSED_IMAGE, BUTTON_UNPRESSED_IMAGE, RED_DOOR_IMAGE,
         RuntimeButton, RuntimeDoor,
@@ -121,7 +120,6 @@ impl Plugin for LevelLifecyclePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<LevelLifecycleConfig>()
             .init_resource::<LevelLifecycle>()
-            .init_resource::<CheckpointRuntime>()
             .init_resource::<CollisionGeometry>()
             .init_resource::<LevelTimer>()
             .add_systems(OnEnter(GameState::Loading), begin_level_load)
@@ -215,7 +213,6 @@ fn finish_level_load(
     mut commands: Commands,
     asset_server: Res<AssetServer>,
     map_assets: Res<Assets<TiledMapAsset>>,
-    mut checkpoints: ResMut<CheckpointRuntime>,
     mut params: LevelLoadParams,
 ) {
     if params.lifecycle.status != LevelLoadStatus::WaitingForAssets {
@@ -243,7 +240,6 @@ fn finish_level_load(
                         return;
                     }
                 };
-                checkpoints.reset(&definition);
                 params.lifecycle.definition = Some(definition);
             }
             let Some(definition) = params.lifecycle.definition.as_ref() else {
@@ -463,22 +459,6 @@ fn spawn_level_objects(
                     },
                 ));
             }
-            LevelObject::Checkpoint {
-                id,
-                feature_id,
-                bounds,
-            } => {
-                commands.spawn((
-                    LevelOwned,
-                    Name::new(format!("Checkpoint {}", id.object())),
-                    AuthoredLevelObject(object.clone()),
-                    AuthoredCheckpoint {
-                        id: *id,
-                        feature_id: feature_id.clone(),
-                        bounds: *bounds,
-                    },
-                ));
-            }
             LevelObject::Door { id, color, bounds } => {
                 let (color_name, image) = match color {
                     AbilityKind::RedFireball => ("Red", red_door_image.clone()),
@@ -592,8 +572,6 @@ fn object_id(object: &LevelObject) -> u32 {
         | LevelObject::Door { id, .. }
         | LevelObject::Button { id, .. }
         | LevelObject::Trap { id, .. }
-        | LevelObject::Checkpoint { id, .. }
-        | LevelObject::Respawn { id, .. }
         | LevelObject::Goal { id, .. } => id.object(),
     }
 }
@@ -640,19 +618,16 @@ mod tests {
     use bevy_ecs_tiled::tiled::Loader;
 
     use super::{
-        AuthoredCheckpoint, AuthoredLevelObject, DEFAULT_LEVEL_ASSET_PATH,
-        DEFAULT_LEVEL_DEFINITION_PATH, LevelLifecycle, LevelLifecycleConfig, LevelLoadStatus,
-        LevelOwned, PLAYER_SPRITE_COLUMNS, PlayerFacing, PlayerIdentity, PlayerSpawnId,
-        despawn_level_entities, fail_load, load_validated_level, reset_config_to_first_level,
-        spawn_level_objects, unload_level, validate_loaded_level,
+        AuthoredLevelObject, DEFAULT_LEVEL_ASSET_PATH, DEFAULT_LEVEL_DEFINITION_PATH,
+        LevelLifecycle, LevelLifecycleConfig, LevelLoadStatus, LevelOwned, PLAYER_SPRITE_COLUMNS,
+        PlayerFacing, PlayerIdentity, PlayerSpawnId, despawn_level_entities, fail_load,
+        load_validated_level, reset_config_to_first_level, spawn_level_objects, unload_level,
+        validate_loaded_level,
     };
     use crate::{
         abilities::{AbilityPlugin, AbilityResources, Projectile},
-        checkpoint::{
-            CheckpointActivationState, CheckpointId, CheckpointPlugin, CheckpointRuntime,
-        },
         debug::DebugPlugin,
-        doors::{RuntimeButton, RuntimeDoor},
+        doors::{DoorsPlugin, RuntimeButton, RuntimeDoor},
         features::{FeaturePlugin, OneShotTrap},
         goal::GoalPlugin,
         input::{
@@ -791,13 +766,11 @@ mod tests {
         definition: Res<'w, FixtureDefinition>,
         config: Res<'w, LevelLifecycleConfig>,
         tuning: Res<'w, GameTuning>,
-        checkpoints: ResMut<'w, CheckpointRuntime>,
         geometry: ResMut<'w, CollisionGeometry>,
     }
 
     fn spawn_disposable_fixture(mut commands: Commands, mut params: FixtureSpawnParams) {
         despawn_level_entities(&mut commands);
-        params.checkpoints.reset(&params.definition.0);
         *params.geometry = params.definition.0.collision_geometry();
         spawn_level_objects(
             &mut commands,
@@ -885,7 +858,6 @@ mod tests {
             .insert_resource(Time::<Virtual>::default())
             .init_resource::<Time>()
             .insert_resource(CollisionGeometry::default())
-            .init_resource::<CheckpointRuntime>()
             .init_resource::<LevelLifecycle>()
             .init_resource::<ButtonInput<KeyCode>>()
             .init_resource::<MouseScrollPixelsPerLine>()
@@ -894,7 +866,7 @@ mod tests {
             .add_plugins(LobbyPlugin)
             .add_plugins(AbilityPlugin)
             .add_plugins(FeaturePlugin)
-            .add_plugins(CheckpointPlugin)
+            .add_plugins(DoorsPlugin)
             .add_plugins(SlowMotionPlugin)
             .add_plugins(LevelTimerPlugin)
             .add_plugins(GoalPlugin)
@@ -1264,7 +1236,6 @@ mod tests {
                 LevelObject::Solid { bounds, .. }
                 | LevelObject::Traversal { bounds, .. }
                 | LevelObject::Barrier { bounds, .. }
-                | LevelObject::Checkpoint { bounds, .. }
                 | LevelObject::Goal { bounds, .. } => Some(*bounds),
                 LevelObject::Trap { id, bounds, .. } if *id != trap_id => Some(*bounds),
                 _ => None,
@@ -1431,7 +1402,7 @@ mod tests {
             .world_mut()
             .query_filtered::<&BarrierState, Without<Sprite>>();
         assert_eq!(stones.single(app.world()).unwrap().id.object(), 15);
-        let traps: Vec<_> = app
+        let mut traps: Vec<_> = app
             .world_mut()
             .query::<(&OneShotTrap, Has<Sprite>)>()
             .iter(app.world())
@@ -1445,28 +1416,31 @@ mod tests {
                 )
             })
             .collect();
+        traps.sort_by_key(|(id, ..)| *id);
         assert_eq!(
             traps,
-            [(
-                StableObjectId::new(LevelId::new(7), 5),
-                "invert_controls".to_owned(),
-                Vec2::new(64.0, 32.0),
-                false,
-                false,
-            )]
-        );
-        let mut checkpoint_ids: Vec<_> = app
-            .world_mut()
-            .query::<&AuthoredCheckpoint>()
-            .iter(app.world())
-            .map(|checkpoint| checkpoint.id)
-            .collect();
-        checkpoint_ids.sort();
-        assert_eq!(
-            checkpoint_ids,
             [
-                StableObjectId::new(LevelId::new(7), 6),
-                StableObjectId::new(LevelId::new(7), 12),
+                (
+                    StableObjectId::new(LevelId::new(7), 5),
+                    "invert_controls".to_owned(),
+                    Vec2::new(64.0, 32.0),
+                    false,
+                    false,
+                ),
+                (
+                    StableObjectId::new(LevelId::new(7), 6),
+                    "swap_abilities".to_owned(),
+                    Vec2::new(64.0, 32.0),
+                    false,
+                    false,
+                ),
+                (
+                    StableObjectId::new(LevelId::new(7), 12),
+                    "invert_controls".to_owned(),
+                    Vec2::new(64.0, 32.0),
+                    false,
+                    false,
+                ),
             ]
         );
         let players: Vec<_> = app
@@ -1684,21 +1658,25 @@ mod tests {
     }
 
     #[test]
-    fn checkpoint_feature_activation_preserves_static_terrain_blend_field() {
+    fn trap_feature_activation_preserves_static_terrain_blend_field() {
         let config = LevelLifecycleConfig {
             definition_path: "assets/fixtures/level-schema.tmx".into(),
             asset_path: "fixtures/level-schema.tmx".into(),
             ..default()
         };
         let (mut app, definition) = m2_fixture_test_app(config);
-        let checkpoint = definition
+        let (trap_id, trap_bounds) = definition
             .objects
             .iter()
             .find_map(|object| match object {
-                LevelObject::Checkpoint { id, bounds, .. } => Some((*id, *bounds)),
+                LevelObject::Trap {
+                    id,
+                    feature_id,
+                    bounds,
+                } if feature_id.as_str() == "swap_abilities" => Some((*id, *bounds)),
                 _ => None,
             })
-            .expect("fixture should contain a checkpoint");
+            .expect("fixture should contain a swap trap");
         let field = TerrainBlendField::from_level(
             &definition,
             &TerrainTextureRegistry::default(),
@@ -1712,27 +1690,28 @@ mod tests {
         app.world_mut()
             .resource_mut::<LevelLifecycle>()
             .terrain_blend_field = Some(field);
-        app.world_mut()
-            .resource_mut::<CheckpointRuntime>()
-            .reset(&definition);
         let player = fixture_player_entity(&mut app, PlayerId::One);
-        app.world_mut()
-            .get_mut::<Transform>(player)
-            .expect("Witch should have a transform")
-            .translation = ((checkpoint.1.min + checkpoint.1.max) / 2.0).extend(2.0);
+        let mut segment = app
+            .world_mut()
+            .get_mut::<PlayerMovementSegment>(player)
+            .expect("Witch should have a movement segment");
+        let center_x = (trap_bounds.min.x + trap_bounds.max.x) / 2.0;
+        segment.start = Vec2::new(center_x, trap_bounds.min.y - 32.0);
+        segment.end = Vec2::new(center_x, trap_bounds.max.y + 32.0);
+        set_frame_delta(&mut app, Duration::ZERO);
 
-        app.update();
-
-        assert_eq!(
-            app.world().resource::<CheckpointRuntime>().current(),
-            CheckpointId::Authored(checkpoint.0)
+        let mut traps = app.world_mut().query::<&OneShotTrap>();
+        assert!(
+            traps
+                .iter(app.world())
+                .any(|trap| trap.id == trap_id && trap.consumed)
         );
         let after = app
             .world()
             .resource::<LevelLifecycle>()
             .terrain_blend_field
             .as_ref()
-            .expect("checkpoint activation should keep the active terrain field")
+            .expect("trap activation should keep the active terrain field")
             .to_weight_image()
             .expect("active blend field should remain serializable")
             .data
@@ -1878,20 +1857,18 @@ mod tests {
             .objects
             .iter()
             .find_map(|object| match object {
-                LevelObject::Trap { id, bounds, .. } => Some((*id, *bounds)),
+                LevelObject::Trap { id, bounds, .. } if id.object() == 5 => Some((*id, *bounds)),
                 _ => None,
             })
-            .expect("schema fixture should have a trap");
-        let (checkpoint_id, checkpoint_bounds) = definition
+            .expect("schema fixture should have an invert trap");
+        let (swap_id, swap_bounds) = definition
             .objects
             .iter()
             .find_map(|object| match object {
-                LevelObject::Checkpoint { id, bounds, .. } if id.object() == 6 => {
-                    Some((*id, *bounds))
-                }
+                LevelObject::Trap { id, bounds, .. } if id.object() == 6 => Some((*id, *bounds)),
                 _ => None,
             })
-            .expect("schema fixture should have checkpoint 6");
+            .expect("schema fixture should have a swap trap");
         let barrier = definition
             .objects
             .iter()
@@ -1924,11 +1901,14 @@ mod tests {
             .expect("Witch should have a movement segment");
         witch_segment.start = trap_bounds.min - Vec2::X * 32.0;
         witch_segment.end = trap_bounds.max + Vec2::X * 32.0;
-        set_fixture_player_position(
-            &mut app,
-            PlayerId::Two,
-            (checkpoint_bounds.min + checkpoint_bounds.max) / 2.0,
-        );
+        let druid = fixture_player_entity(&mut app, PlayerId::Two);
+        let mut druid_segment = app
+            .world_mut()
+            .get_mut::<PlayerMovementSegment>(druid)
+            .expect("Druid should have a movement segment");
+        let swap_center_x = (swap_bounds.min.x + swap_bounds.max.x) / 2.0;
+        druid_segment.start = Vec2::new(swap_center_x, swap_bounds.min.y - 32.0);
+        druid_segment.end = Vec2::new(swap_center_x, swap_bounds.max.y + 32.0);
         {
             let mut actions = app.world_mut().resource_mut::<SemanticActionBuffer>();
             actions.push_for_test(ActionEdge {
@@ -1957,7 +1937,6 @@ mod tests {
                 .get(AbilitySlot::One),
             Some(AbilityKind::BlueFireball)
         );
-        let druid = fixture_player_entity(&mut app, PlayerId::Two);
         assert_eq!(
             app.world()
                 .get::<AbilitySlots>(druid)
@@ -1972,21 +1951,16 @@ mod tests {
                 .take_pending()
                 .is_empty()
         );
-        assert_eq!(
-            app.world().resource::<CheckpointRuntime>().current(),
-            CheckpointId::Authored(checkpoint_id)
-        );
-        assert_eq!(
-            app.world()
-                .resource::<CheckpointRuntime>()
-                .activation_state(checkpoint_id),
-            Some(CheckpointActivationState::Activated)
-        );
         let mut traps = app.world_mut().query::<&OneShotTrap>();
         assert!(
             traps
                 .iter(app.world())
                 .any(|trap| trap.id == trap_id && trap.consumed)
+        );
+        assert!(
+            traps
+                .iter(app.world())
+                .any(|trap| trap.id == swap_id && trap.consumed)
         );
         assert_eq!(
             movement_labels(app.world_mut(), PlayerId::One),
@@ -2097,16 +2071,6 @@ mod tests {
                     .resource::<InputMappings>()
                     .movement(PlayerId::One),
                 MovementTransform::Identity
-            );
-            assert_eq!(
-                app.world().resource::<CheckpointRuntime>().current(),
-                CheckpointId::Start
-            );
-            assert_eq!(
-                app.world()
-                    .resource::<CheckpointRuntime>()
-                    .activation_state(checkpoint_id),
-                Some(CheckpointActivationState::Available)
             );
             assert_eq!(
                 movement_labels(app.world_mut(), PlayerId::One),

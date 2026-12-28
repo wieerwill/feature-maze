@@ -17,7 +17,7 @@ This document records what the game must do, why, and how to verify it. It compl
 | G-01 | P0/C | Build a local two-player cooperative top-down game in a 48-hour jam. A broken-looking input/ability mapping is a useful feature, not merely a punishment. | Two humans demonstrate the feature and finish a level. |
 | G-02 | P0/C | Evoke surprise, confusion, relief and comedy. Cooperation and communication should turn disruption into progress. | Observe first-time playtest; ask whether confusion became understandable and enjoyable. |
 | G-03 | P0/C | Forest/grass setting; travel north through trees and bushes. Primitive, angular, low-color visuals are acceptable for MVP. | Inspect first playable map. |
-| G-04 | P0/C | MVP contains one complete manually authored level, two players, movement, collision, camera, abilities, mana, feature triggers, checkpoint activation, HUD and goal. | Complete without debug commands. |
+| G-04 | P0/C | MVP contains one complete manually authored level, two players, movement, collision, camera, abilities, mana, feature triggers, HUD and goal. | Complete without debug commands. |
 | G-05 | P0/C | No enemies, countdown, final graphics or full death/restore required for MVP. Do not let optional work delay core testing. | Review scope at M3. |
 | G-06 | P0/C | Target 30–120 seconds per level, depending on difficulty and progress; not a time limit. | Time representative human runs and record results. |
 | G-07 | P1/C | Progress through multiple levels; both players cooperate throughout. | Complete consecutive levels. |
@@ -31,7 +31,7 @@ This document records what the game must do, why, and how to verify it. It compl
 | I-02 | P0/C | Join by button press; first controller Witch, second Druid. Support Xbox and other controllers through generic gamepad input. | Join in both physical connection orders; test actual hardware. |
 | I-03 | P0/C | Supported configurations only: two gamepads, one gamepad plus keyboard, or two players on one keyboard. No network multiplayer. | Complete a run in each mode. |
 | I-04 | P0/C | Movement via left analog stick or D-pad, whichever is available; keyboard WASD and arrow keys. Diagonal movement allowed. | Test cardinal and diagonal input on each device. |
-| I-05 | P0/C | Cast is the only action button; there is no interact action, because checkpoints and door buttons trigger on entering range. Players only execute their own character's actions. | Verify no action is routed to partner and G/L/East do nothing. |
+| I-05 | P0/C | Cast is the only action button; there is no interact action, because traps activate when crossed and door buttons trigger on entering range. Players only execute their own character's actions. | Verify no action is routed to partner and G/L/East do nothing. |
 | I-06 | P0/C | Disconnect pauses the entire game and displays a pause overlay. | Unplug during movement and casting. |
 | I-07 | P0/D | Explicit lobby mode selection; mixed mode gamepad Witch, keyboard Druid. Keyboard F and K for cast; gamepad South (Xbox A). | Verify bindings and HUD in all modes. |
 | I-08 | P0/D | Deadzone, normalized diagonals, no doubled stick/D-pad input; explicit rejoin to same slot and neutral input before resuming. Never silently reassign devices. | Hold inputs, reconnect, compare diagonal/cardinal speeds. |
@@ -78,10 +78,9 @@ Camera reference: for viewport height H, player center y, half-height r and marg
 | F-04 | P0/C | Movement mappings are absolute relative to standard controls, not accumulated. Standard controls can be restored. | Apply same rotation twice; result remains same rotation; reset identity. |
 | F-05 | P0/C | Effects persist until replaced in same category or level end. Next level starts with explicit preset for controls and abilities. | Apply movement-only change; ability state persists; transition resets to preset. |
 | F-06 | P0/C | Visible traps activate once when either player enters. Simultaneous entry must not activate twice. | Cross with either/both; leave and re-enter. |
-| F-07 | P0/C | Checkpoints activate once when a player enters their interaction range; activation is irreversible during forward play. | Walk into range, stay, leave and re-enter, attempt reactivation. |
 | F-08 | P0/C | Feature activation visibly emits expanding light ring from trigger to screen edges; both players see it. | Trigger at different world positions and camera offsets. |
 | F-09 | P0/C | Slow-motion movement during exchange, not a full stop. | Move during exchange and verify normal speed returns. |
-| F-10 | P0/D | Initial transformations: identity, invert X/Y, rotations 90/180/270; current ability-slot exchange. | Unit-test cardinal/diagonal vectors and slot swaps. |
+| F-10 | P0/D | Support standard movement, 180-degree control inversion and current ability-slot exchange. | Unit-test cardinal/diagonal vectors and slot swaps. |
 | F-11 | P0/D | Atomic both-player transaction; stable trigger-ID order for simultaneous distinct features; deduplicate same trigger. | Trigger two different effects in same update and replay. |
 | F-12 | P0/D | Initial slow-motion duration 0.6 real seconds, scale 0.35; pause takes precedence. | Test pause and overlapping effects; no permanent slow motion. |
 | F-13 | P0/C | At least one feature must be necessary to progress, not simply cosmetic or avoidable. | Attempt completion without mandatory exchange; must fail, then succeed with exchange. |
@@ -93,8 +92,8 @@ Camera reference: for viewport height H, player center y, half-height r and marg
 | L-01 | P0/C | Humans manually author production maps in Tiled, raster-based obstacles. Agent implements loading and integration, not production level design. | Review committed map ownership and loader. |
 | L-02 | P0/C | Split routes must place each character on its appropriate side using identity-exclusive terrain; allow return south to switch sides when needed. | Attempt wrong-side entry and backtracking. |
 | L-03 | P0/C | Design split puzzles so both characters can occupy separate routes and swap abilities when necessary. No irreversible wrong-side softlock. | Test both arrival orders, early/late swap and retreat. |
-| L-04 | P0/D | First level: safe introduction, colored barriers, exclusive split with reversed-color barriers and reachable checkpoint, movement trap, reunion and goal. | Complete human-authored map and inspect intended progression. |
-| L-05 | P0/D | Prevent cross-corridor projectile bypass, ensure checkpoint reachable before blocked gates, routes compatible with camera separation, enough space for both colliding bodies. | Try bypasses and maximum separation; test both arrival orders. |
+| L-04 | P0/D | First level: safe introduction, colored barriers, exclusive split with reversed-color barriers and a reachable ability-swap trap, movement trap, reunion and goal. | Complete human-authored map and inspect intended progression. |
+| L-05 | P0/D | Prevent cross-corridor projectile bypass, ensure the ability-swap trap is reachable before blocked gates, routes compatible with camera separation, enough space for both colliding bodies. | Try bypasses and maximum separation; test both arrival orders. |
 | L-06 | P0/C | Goal completes only while both players simultaneously occupy goal field/gate. Either may leave before completion. | Enter one at a time, leave, then enter together. |
 | L-07 | P0/D | Finite orthogonal TMX, local TSX/PNG, fixed width, variable height, grid-aligned rectangles, relative asset paths. | Load disposable fixture and human map. |
 | L-08 | P0/D | Validate schema, stable IDs, bounds, spawn count, feature references, trigger area and goal capacity; errors identify map and object. | Load malformed fixtures and inspect diagnostics. |
@@ -106,24 +105,16 @@ Camera reference: for viewport height H, player center y, half-height r and marg
 
 Production levels are finite orthogonal TMX maps, 32 tiles wide with variable height. Tiles are 32x32 Tiled pixels (32 Bevy world units under current `GameTuning` defaults). Use local TSX/PNG files and grid-aligned, unrotated gameplay rectangles. Layer names and object classes, including property values and shapes, are specified in the [Tiled authoring contract in README.md](README.md#tiled-authoring-contract-v1).
 
-Maps live at `assets/levels/<level_name>.tmx` and have map properties `level_id` (positive stable integer) and `initial_preset_id` (nonempty string), plus an optional `time_limit_seconds` (positive integer) per-attempt countdown whose expiry reloads the level. TSX files and images live under `assets/tilesets/` and use relative paths. `initial_preset_id` references the level-preset registry. Trap and checkpoint `feature_id` properties reference the typed feature registry. A `Gameplay` Goal may specify a string `destination` relative to its containing TMX file; both players must occupy the same goal to load that destination, while a goal without one completes the run. Multiple goals may route to different TMX files. Numeric Tiled object IDs are unique within a map, are not manually changed or reused, and are scoped by `level_id` at runtime. The pinned `bevy_ecs_tiled` converts Tiled's top-left, Y-down map/object positions to Bevy world coordinates once; game systems do not flip Y again.
+Maps live at `assets/levels/<level_name>.tmx` and have map properties `level_id` (positive stable integer) and `initial_preset_id` (nonempty string), plus an optional `time_limit_seconds` (positive integer) per-attempt countdown whose expiry reloads the level. TSX files and images live under `assets/tilesets/` and use relative paths. `initial_preset_id` references the level-preset registry. Trap `feature_id` properties reference the typed feature registry. A `Gameplay` Goal may specify a string `destination` relative to its containing TMX file; both players must occupy the same goal to load that destination, while a goal without one completes the run. Multiple goals may route to different TMX files. Numeric Tiled object IDs are unique within a map, are not manually changed or reused, and are scoped by `level_id` at runtime. The pinned `bevy_ecs_tiled` converts Tiled's top-left, Y-down map/object positions to Bevy world coordinates once; game systems do not flip Y again.
 
 No arbitrary scripts in map properties. Destroyed barriers disappear visually and cease blocking. Structural validation does not prove puzzle solvability; human playtesting is mandatory. The disposable fixture is for editor and loader setup only and is not a production map.
 
-## 8. Checkpoints, death and progression
+## 8. Level flow and reset
 
 | ID | Scope/status | Requirement and rationale | Verification |
 |---|---|---|---|
-| S-01 | P0/C | Multiple checkpoints per level supported, placed in Tiled. Start position is an implicit checkpoint with three revives. | Load map with multiple checkpoints and inspect initial state. |
-| S-02 | P0/D | Start checkpoint does not trigger exchange on initial spawn. Newly activated checkpoint becomes current after applying feature. | Start and activate two checkpoints. |
-| S-03 | P1/C | Death of either player restores both at current checkpoint. Restore mappings and abilities from after activation, plus destroyed barriers and trap states from checkpoint. | Change state after checkpoint, kill either player, compare restored state. |
-| S-04 | P1/C | Three revivals per checkpoint; each use visibly shrinks/degrades it. When no checkpoint remains available, next death ends run. | Three successful restores; fourth death game over. |
-| S-05 | P1/C | Restore does not trigger feature again. | Compare mapping and ability state before/after restore. |
-| S-06 | P1/D | No fallback to older checkpoints; charges outside rollback snapshot. Restore mana/cooldown and safe paired spawn positions; clear transient projectiles. | Exhaust latest checkpoint; test snapshot and charge monotonicity. |
 | S-07 | P1/C | A simultaneous goal visit loads the goal's authored `destination` map, which applies that map's predefined ability and input preset; a goal without a destination completes the run. Show a short level-number overlay. | Complete two maps with distinct destinations and presets. |
 | S-08 | P0/D | Debug reset reloads level preset, positions, barriers, triggers, mana and camera while retaining device bindings. | Reset repeatedly; no duplicate entities or stale intents. |
-
-Checkpoint activation is MVP; death, snapshot restore and degradation are post-MVP. Irreversible activation applies to forward play; snapshot restore explicitly restores trigger states as of the checkpoint. Exact handling of older checkpoint objects after restore must be tested.
 
 ## 9. UI and game flow
 
@@ -148,7 +139,7 @@ Checkpoint activation is MVP; death, snapshot restore and degradation are post-M
 | E-03 | P0/C | Use upstream `bevy_ecs_tiled/examples/demo_topdown` as starter. Adapt loading and properties; replace single-player mouse navigation and camera. | Inspect pinned upstream revision, integration and attribution. |
 | E-04 | P0/D | Pin compatible dependency release/revision, verify one Bevy version in dependency tree; prior candidate range bevy_ecs_tiled 0.14–0.16 is not a build result. | Cargo metadata/tree and actual compile. |
 | E-05 | P0/C | Thin main, focused ECS plugins/systems; components for entity data, resources for shared state, explicit game states and event/message boundaries appropriate to pinned Bevy API. Prefer built-ins. | Architecture review; no giant systems or invented APIs. |
-| E-06 | P0/D | Separate input, player, abilities, features, world, checkpoint, camera, UI, state and debug. Raw device input becomes semantic intent before gameplay. | Verify gameplay systems do not read physical buttons directly. |
+| E-06 | P0/D | Separate input, player, abilities, features, world, doors, camera, UI, state and debug. Raw device input becomes semantic intent before gameplay. | Verify gameplay systems do not read physical buttons directly. |
 | E-07 | P0/C | Agent follows AGENTS.md and README.md, small tasks/diffs, preserves AI context and optional tooling. | Review changes and workflow. |
 | E-08 | P0/C | Use Backlog.md CLI for all tracked records; run `backlog agent-instructions` before tracked work; no direct edits under backlog/. | Inspect task history and acceptance criteria. |
 | E-09 | P0/C | After Rust edits run `cargo fmt --all`, `cargo check`, `cargo clippy --workspace --all-targets --all-features -- -D warnings` in order. Quote exact failures. | Record actual outputs. |
@@ -164,9 +155,9 @@ Checkpoint activation is MVP; death, snapshot restore and degradation are post-M
 |---|---|---|
 | M0 — reproducible starter | E-01–E-04, E-07–E-09, E-13 | Nix/tool versions, pinned dependency, fixture loading, task import. |
 | M1 — movement | I-01–I-08, W-01–W-09, L-01, L-07–L-10 | Two-player fixture, collision, camera, device modes, disconnect; schema handed to designers. |
-| M2 — feature loop | I-09–I-10, A-01–A-09, F-01–F-12, L-06, S-01–S-02, S-08, U-01–U-04, E-05–E-06, E-12 | Unit tests and fixture run with swap, traps, mana, barriers, checkpoint, goal and reset. |
+| M2 — feature loop | I-09–I-10, A-01–A-09, F-01–F-12, L-06, S-08, U-01–U-04, E-05–E-06, E-12 | Unit tests and fixture run with swap, traps, mana, barriers, goal and reset. |
 | M3 — MVP | G-01–G-06, G-08, F-13, L-02–L-05, all applicable P0, E-10–E-11 | Human-authored level completed by two humans without debug; no known softlocks; hardware and build evidence; human sign-off. |
-| M4 — post-MVP | G-07, S-03–S-07, U-05–U-08 | Restore/death/progression tests, approved scoring policy. |
+| M4 — post-MVP | G-07, S-07, U-05–U-08 | Progression tests, approved scoring policy. |
 | M5 — WASM/itch.io delivery | E-14 and approved presentation scope | Browser release smoke test, credits, packaging, hosted draft verification and final playtest. |
 
 ### Acceptance checklist (initially unverified)
@@ -176,7 +167,7 @@ Checkpoint activation is MVP; death, snapshot restore and degradation are post-M
 - [ ] Both characters collide correctly, remain visible, can reunite and backtrack.
 - [ ] Mana, cooldown, projectile color and collision behavior match requirements.
 - [ ] Absolute mappings, action swaps, ability exchange and release gating are correct.
-- [ ] Trap and checkpoint activate exactly once; ring, slow motion and HUD agree with state.
+- [ ] Traps activate exactly once; ring, slow motion and HUD agree with state.
 - [ ] First human-authored level requires exchange; no known bypass or softlock.
 - [ ] Both players must occupy goal simultaneously; reset is clean.
 - [ ] Two humans complete first level without debug; duration and emotional response recorded.
@@ -198,7 +189,6 @@ Do not treat these as additional confirmed requirements. They are nonblocking un
 | Camera | 10% north bias; boundary padding and non-16:9 letterboxing proposed. |
 | Simultaneous triggers | Stable object-ID ordering proposed; conflicting effects need deterministic test. |
 | Projectile | Initial 12-tile range; exact speed/lifetime and reflection angle policy to tune. |
-| Checkpoint | No fallback to older checkpoints; mana/cooldown snapshot and paired spawn positions proposed. |
 | Presets | Exact per-level mappings, abilities and feature combinations authored by team. |
 | Presentation | Final art, animation, audio, hazards/enemies and additional abilities deferred; countdown only with separate approval. |
 | Platform | Native desktop remains supported; WASM browser distribution and a self-contained itch.io HTML5 ZIP are mandatory release targets. |
@@ -213,6 +203,5 @@ Primary sources: original game concept, subsequent team clarifications and Q01�
 - Q11–Q21: F-01–F-12, I-09–I-10, U-01 (determinism, both players, stacking, absolute mapping, persistence, reset, traps, HUD, slow motion, release).
 - Q22–Q29: A-01–A-09, F-05 (colors, slots, cooldown, mana, friendly collision, projectile consumption, bounce ambiguity, presets).
 - Q30–Q37: L-01, W-03–W-08, L-06 (Tiled, width, backtracking, camera, goal, viewport, raster).
-- Q38–Q47: F-07, S-01–S-07 (interaction, multiple checkpoints, paired restore, snapshot, charges, game over, start checkpoint, no retrigger).
 
 External implementation references: https://github.com/adrien-bon/bevy_ecs_tiled/tree/main/examples/demo_topdown ; https://docs.rs/bevy_ecs_tiled/ ; https://github.com/MrLesk/Backlog.md . These are implementation references, not evidence that the game builds or meets requirements.

@@ -233,7 +233,6 @@ fn sound_effect_credits() -> impl Bundle {
             ),
             label("Heavy glass break 1 by LPHypeR (CC0)", 17., IVORY),
             label("Ping Sound Ricochet by GameAudio (CC0)", 17., IVORY),
-            label("Magic Enchantment by GammaGool (CC0)", 17., IVORY),
             label("Power down - Rpg by colorsCrimsonTears (CC0)", 17., IVORY),
             label("Complete by Fupicat (CC0)", 17., IVORY),
             label("UI Button Click by el_boss (CC0)", 17., IVORY),

@@ -24,7 +24,6 @@ REQUIRED_FILES = {
     "assets/audio/sfx/Complete.ogg",
     "assets/audio/sfx/Fire 3 - Rpg.ogg",
     "assets/audio/sfx/Heavy glass break 1.ogg",
-    "assets/audio/sfx/Magic Enchantment.ogg",
     "assets/audio/sfx/Ping Sound Ricochet.ogg",
     "assets/audio/sfx/Power down - Rpg.ogg",
     "assets/audio/sfx/Soft Magic Spell Cast Whoosh (Fantasy RPG).ogg",

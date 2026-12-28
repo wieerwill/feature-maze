@@ -3,7 +3,6 @@ use bevy::prelude::*;
 pub mod abilities;
 pub mod audio;
 pub mod camera;
-pub mod checkpoint;
 pub mod debug;
 pub mod doors;
 pub mod feature_feedback;
@@ -64,7 +63,7 @@ fn main() {
         .add_plugins(player::PlayerPlugin)
         .add_plugins(camera::ViewportPlugin)
         .add_plugins(world::WorldPlugin)
-        .add_plugins(checkpoint::CheckpointPlugin)
+        .add_plugins(doors::DoorsPlugin)
         .add_plugins(level_timer::LevelTimerPlugin)
         .add_plugins(goal::GoalPlugin)
         .add_plugins(leaderboard::plugin)

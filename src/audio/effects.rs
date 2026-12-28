@@ -2,7 +2,6 @@ use bevy::{audio::Volume, prelude::*};
 
 use crate::{
     abilities::AbilityOutcome,
-    checkpoint::AuthoredCheckpoint,
     features::{FeatureApplied, OneShotTrap},
     goal::GoalReached,
     input::MenuActivated,
@@ -33,7 +32,6 @@ struct Effects {
     blue: Handle<AudioSource>,
     reflection: Handle<AudioSource>,
     barrier_break: Handle<AudioSource>,
-    checkpoint: Handle<AudioSource>,
     trap: Handle<AudioSource>,
     complete: Handle<AudioSource>,
 }
@@ -45,7 +43,6 @@ fn preload_effects(mut commands: Commands, assets: Res<AssetServer>) {
         blue: assets.load("audio/sfx/Soft Magic Spell Cast Whoosh (Fantasy RPG).ogg"),
         reflection: assets.load("audio/sfx/Ping Sound Ricochet.ogg"),
         barrier_break: assets.load("audio/sfx/Heavy glass break 1.ogg"),
-        checkpoint: assets.load("audio/sfx/Magic Enchantment.ogg"),
         trap: assets.load("audio/sfx/Power down - Rpg.ogg"),
         complete: assets.load("audio/sfx/Complete.ogg"),
     });
@@ -90,19 +87,14 @@ fn play_feature_effects(
     mut commands: Commands,
     clips: Res<Effects>,
     mut features: MessageReader<FeatureApplied>,
-    checkpoints: Query<&AuthoredCheckpoint>,
     traps: Query<&OneShotTrap>,
 ) {
     for feature in features.read() {
-        let (clip, volume) = if checkpoints.iter().any(|c| c.id == feature.trigger_id) {
-            (&clips.checkpoint, 0.32)
-        } else if traps.iter().any(|t| t.id == feature.trigger_id) {
-            (&clips.trap, 0.35)
-        } else {
+        if !traps.iter().any(|trap| trap.id == feature.trigger_id) {
             continue;
-        };
+        }
         commands.spawn((
-            one_shot("Feature sound effect", clip, volume),
+            one_shot("Feature sound effect", &clips.trap, 0.35),
             DespawnOnExit(GameState::Playing),
         ));
     }
@@ -160,7 +152,7 @@ mod tests {
     }
 
     #[test]
-    fn all_eight_clips_decode_to_non_silent_audio() {
+    fn all_seven_clips_decode_to_non_silent_audio() {
         let app = effects_app();
         let clips = app.world().resource::<Effects>();
         for clip in [
@@ -169,7 +161,6 @@ mod tests {
             &clips.blue,
             &clips.reflection,
             &clips.barrier_break,
-            &clips.checkpoint,
             &clips.trap,
             &clips.complete,
         ] {
@@ -234,38 +225,30 @@ mod tests {
     }
 
     #[test]
-    fn feature_sound_depends_on_trigger_even_for_the_same_feature() {
+    fn trap_feature_plays_the_trap_clip_once() {
         let mut app = effects_app();
         let world = app.world_mut();
-        let checkpoint = StableObjectId::new(LevelId::new(1), 1);
         let trap = StableObjectId::new(LevelId::new(1), 2);
-        let feature_id = FeatureId::new("invert_controls");
-        let bounds = WorldRect {
-            min: Vec2::ZERO,
-            max: Vec2::ONE,
-        };
-        world.spawn(AuthoredCheckpoint {
-            id: checkpoint,
-            feature_id: feature_id.clone(),
-            bounds,
-        });
+        let feature_id = FeatureId::new("swap_abilities");
         world.spawn(OneShotTrap {
             id: trap,
             feature_id: feature_id.clone(),
-            bounds,
+            bounds: WorldRect {
+                min: Vec2::ZERO,
+                max: Vec2::ONE,
+            },
             consumed: true,
         });
-        for (trigger_id, path) in [
-            (checkpoint, "audio/sfx/Magic Enchantment.ogg"),
-            (trap, "audio/sfx/Power down - Rpg.ogg"),
-        ] {
-            world.write_message(FeatureApplied {
-                trigger_id,
-                feature_id: feature_id.clone(),
-                world_origin: Vec2::ZERO,
-            });
-            assert_one_shot(world, path, Some(GameState::Playing));
-        }
+        world.write_message(FeatureApplied {
+            trigger_id: trap,
+            feature_id,
+            world_origin: Vec2::ZERO,
+        });
+        assert_one_shot(
+            world,
+            "audio/sfx/Power down - Rpg.ogg",
+            Some(GameState::Playing),
+        );
     }
 
     #[test]

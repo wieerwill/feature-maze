@@ -25,7 +25,7 @@ https://freemusicarchive.org/music/holiznacc0/bassic/breath-1/
 https://freemusicarchive.org/music/holiznacc0/bassic/make-love/
 
 Gameplay sound effects
-The eight CC0 1.0 Freesound sources and edit details are listed in
+The seven CC0 1.0 Freesound sources and edit details are listed in
 assets/audio/sfx/CREDITS.md.
 
 Project-provided artwork

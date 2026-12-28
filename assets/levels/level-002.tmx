@@ -249,24 +249,10 @@
     <property name="color" value="blue"/>
    </properties>
   </object>
-  <object id="96" name="Ability Exchange" type="Checkpoint" x="512" y="736" width="64" height="32">
+  <object id="96" name="Ability Exchange Trap" type="Trap" x="512" y="736" width="64" height="32">
    <properties>
     <property name="feature_id" value="swap_abilities"/>
    </properties>
-  </object>
-  <object id="97" name="Witch checkpoint respawn" type="Respawn" x="496" y="1168">
-   <properties>
-    <property name="character" value="witch"/>
-    <property name="checkpoint_id" type="int" value="96"/>
-   </properties>
-   <point/>
-  </object>
-  <object id="98" name="Druid checkpoint respawn" type="Respawn" x="528" y="1168">
-   <properties>
-    <property name="character" value="druid"/>
-    <property name="checkpoint_id" type="int" value="96"/>
-   </properties>
-   <point/>
   </object>
  </objectgroup>
 </map>

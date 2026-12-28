@@ -10,22 +10,14 @@ use crate::{
 pub enum MovementTransform {
     #[default]
     Identity,
-    InvertX,
-    InvertY,
-    Rotate90,
     Rotate180,
-    Rotate270,
 }
 
 impl MovementTransform {
     pub fn apply(self, input: Vec2) -> Vec2 {
         match self {
             Self::Identity => input,
-            Self::InvertX => Vec2::new(-input.x, input.y),
-            Self::InvertY => Vec2::new(input.x, -input.y),
-            Self::Rotate90 => Vec2::new(-input.y, input.x),
             Self::Rotate180 => -input,
-            Self::Rotate270 => Vec2::new(input.y, -input.x),
         }
     }
 }
@@ -206,39 +198,26 @@ mod tests {
             Vec2::new(-1.0, -1.0).normalize(),
         ];
         for vector in vectors {
-            let cases = [
-                (MovementTransform::Identity, vector),
-                (MovementTransform::InvertX, Vec2::new(-vector.x, vector.y)),
-                (MovementTransform::InvertY, Vec2::new(vector.x, -vector.y)),
-                (MovementTransform::Rotate90, Vec2::new(-vector.y, vector.x)),
-                (MovementTransform::Rotate180, -vector),
-                (MovementTransform::Rotate270, Vec2::new(vector.y, -vector.x)),
-            ];
-            for (transform, expected) in cases {
-                let result = transform.apply(vector);
-                assert_eq!(result, expected);
-                assert!((result.length() - vector.length()).abs() < 0.001);
-            }
+            assert_eq!(MovementTransform::Identity.apply(vector), vector);
+            assert_eq!(MovementTransform::Rotate180.apply(vector), -vector);
         }
-        assert_eq!(MovementTransform::Rotate90.apply(Vec2::X), Vec2::Y);
-        assert_eq!(MovementTransform::Rotate270.apply(Vec2::X), Vec2::NEG_Y);
     }
 
     #[test]
     fn setting_the_same_rotation_twice_replaces_instead_of_composing() {
         let mut mappings = InputMappings::default();
-        mappings.set_movement(PlayerId::One, MovementTransform::Rotate90);
+        mappings.set_movement(PlayerId::One, MovementTransform::Rotate180);
         let after_first = mappings.movement(PlayerId::One).apply(Vec2::X);
-        mappings.set_movement(PlayerId::One, MovementTransform::Rotate90);
+        mappings.set_movement(PlayerId::One, MovementTransform::Rotate180);
         let after_second = mappings.movement(PlayerId::One).apply(Vec2::X);
-        assert_eq!(after_first, Vec2::Y);
+        assert_eq!(after_first, Vec2::NEG_X);
         assert_eq!(after_second, after_first);
     }
 
     #[test]
     fn identity_restores_standard_controls_and_players_remain_independent() {
         let mut mappings = InputMappings::default();
-        mappings.set_movement(PlayerId::One, MovementTransform::InvertX);
+        mappings.set_movement(PlayerId::One, MovementTransform::Rotate180);
         mappings.set_movement(PlayerId::Two, MovementTransform::Rotate180);
         mappings.set_movement(PlayerId::One, MovementTransform::Identity);
         assert_eq!(mappings.movement(PlayerId::One).apply(Vec2::X), Vec2::X);
@@ -280,7 +259,7 @@ mod tests {
         assignments.select_mode(LobbyMode::TwoKeyboards);
         let mut mappings = InputMappings::default();
         mappings.set_movement(PlayerId::One, MovementTransform::Rotate180);
-        mappings.set_movement(PlayerId::Two, MovementTransform::InvertY);
+        mappings.set_movement(PlayerId::Two, MovementTransform::Rotate180);
         let mut raw = RawMovementIntent::default();
         raw.set_for_test(PlayerId::One, Vec2::X);
         let mut mapped = MappedMovementIntent::default();

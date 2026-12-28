@@ -130,7 +130,7 @@ fn up_arrow() -> impl Bundle {
 }
 
 /// Returns the WASD key and angle in degrees clockwise from up for a desired cardinal move.
-/// For example, a 90° counterclockwise mapping makes D (right) move the player up.
+/// With inverted controls, S moves the player up.
 ///
 /// # Panics
 /// Panics if the requested direction is not cardinal.
@@ -221,11 +221,7 @@ mod tests {
         use MovementTransform::*;
         for (transform, expected) in [
             (Identity, ["W", "A", "S", "D"]),
-            (InvertX, ["W", "D", "S", "A"]),
-            (InvertY, ["S", "A", "W", "D"]),
-            (Rotate90, ["D", "W", "A", "S"]),
             (Rotate180, ["S", "D", "W", "A"]),
-            (Rotate270, ["A", "S", "D", "W"]),
         ] {
             assert_eq!(
                 CROSS_DIRECTIONS.map(|direction| input_for_direction(transform, direction).0),
@@ -260,9 +256,6 @@ mod tests {
         app.world_mut()
             .resource_mut::<LobbyAssignments>()
             .select_mode(LobbyMode::TwoKeyboards);
-        app.world_mut()
-            .resource_mut::<InputMappings>()
-            .set_movement(PlayerId::Two, MovementTransform::Rotate90);
         app.update();
         assert_eq!(
             movement_labels(app.world_mut(), PlayerId::One),
@@ -272,7 +265,7 @@ mod tests {
         assert_eq!(visible_arrows(app.world_mut(), PlayerId::One), [None; 4]);
         assert_eq!(
             visible_arrows(app.world_mut(), PlayerId::Two),
-            [90., 0., -90., -180.].map(|degrees| Some(Rot2::degrees(degrees)))
+            [0., -90., -180., 90.].map(|degrees| Some(Rot2::degrees(degrees)))
         );
 
         let mut assignments = app.world_mut().resource_mut::<LobbyAssignments>();
