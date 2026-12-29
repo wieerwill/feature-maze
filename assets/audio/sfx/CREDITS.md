@@ -8,6 +8,6 @@ All seven sounds are from [Freesound](https://freesound.org/) under [CC0 1.0](ht
 | Blue fireball | [`Soft Magic Spell Cast Whoosh (Fantasy RPG).ogg`](https://freesound.org/people/Assetsmith/sounds/876167/) | Assetsmith | 0.05 s | 0.82 s | −1.8 dB |
 | Barrier break | [`Heavy glass break 1.ogg`](https://freesound.org/people/LPHypeR/sounds/660214/) | LPHypeR | 1.575 s | 1.08 s | −7 dB |
 | Reflection | [`Ping Sound Ricochet.ogg`](https://freesound.org/people/GameAudio/sounds/220204/) | GameAudio | 0 s | 0.45 s | +4 dB |
-| Trap | [`Power down - Rpg.ogg`](https://freesound.org/people/colorsCrimsonTears/sounds/577960/) | colorsCrimsonTears | 0.08 s | 0.83 s | −5 dB |
+| Overlap trigger | [`Power down - Rpg.ogg`](https://freesound.org/people/colorsCrimsonTears/sounds/577960/) | colorsCrimsonTears | 0.08 s | 0.83 s | −5 dB |
 | Complete | [`Complete.ogg`](https://freesound.org/people/Fupicat/sounds/538145/) | Fupicat | 0 s | 0.87 s | +6 dB |
 | Menu click | [`UI Button Click.ogg`](https://freesound.org/people/el_boss/sounds/677861/) | el_boss | 0 s | 0.047 s | +13 dB |

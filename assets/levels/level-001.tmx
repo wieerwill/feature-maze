@@ -138,22 +138,22 @@
     <property name="destination" value="level-002.tmx"/>
    </properties>
   </object>
-  <object id="34" name="Control inversion trap" type="Trap" x="256" y="1024" width="32" height="32">
+  <object id="34" name="Control inversion overlap trigger" type="OverlapTrigger" x="256" y="1024" width="32" height="32">
    <properties>
     <property name="feature_id" value="invert_controls"/>
    </properties>
   </object>
-  <object id="48" name="Control inversion trap" type="Trap" x="288" y="1024" width="32" height="32">
+  <object id="48" name="Control inversion overlap trigger" type="OverlapTrigger" x="288" y="1024" width="32" height="32">
    <properties>
     <property name="feature_id" value="invert_controls"/>
    </properties>
   </object>
-  <object id="49" name="Control inversion trap" type="Trap" x="224" y="1024" width="32" height="32">
+  <object id="49" name="Control inversion overlap trigger" type="OverlapTrigger" x="224" y="1024" width="32" height="32">
    <properties>
     <property name="feature_id" value="invert_controls"/>
    </properties>
   </object>
-  <object id="50" name="Control inversion trap" type="Trap" x="192" y="1024" width="32" height="32">
+  <object id="50" name="Control inversion overlap trigger" type="OverlapTrigger" x="192" y="1024" width="32" height="32">
    <properties>
     <property name="feature_id" value="invert_controls"/>
    </properties>

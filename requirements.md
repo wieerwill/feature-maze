@@ -31,7 +31,7 @@ This document records what the game must do, why, and how to verify it. It compl
 | I-02 | P0/C | Join by button press; first controller Witch, second Druid. Support Xbox and other controllers through generic gamepad input. | Join in both physical connection orders; test actual hardware. |
 | I-03 | P0/C | Supported configurations only: two gamepads, one gamepad plus keyboard, or two players on one keyboard. No network multiplayer. | Complete a run in each mode. |
 | I-04 | P0/C | Movement via left analog stick or D-pad, whichever is available; keyboard WASD and arrow keys. Diagonal movement allowed. | Test cardinal and diagonal input on each device. |
-| I-05 | P0/C | Cast is the only action button; there is no interact action, because traps activate when crossed and door buttons trigger on entering range. Players only execute their own character's actions. | Verify no action is routed to partner and G/L/East do nothing. |
+| I-05 | P0/C | Cast is the only action button; there is no interact action, because overlap triggers activate when crossed and door buttons trigger on entering range. Players only execute their own character's actions. | Verify no action is routed to partner and G/L/East do nothing. |
 | I-06 | P0/C | Disconnect pauses the entire game and displays a pause overlay. | Unplug during movement and casting. |
 | I-07 | P0/D | Explicit lobby mode selection; mixed mode gamepad Witch, keyboard Druid. Keyboard F and K for cast; gamepad South (Xbox A). | Verify bindings and HUD in all modes. |
 | I-08 | P0/D | Deadzone, normalized diagonals, no doubled stick/D-pad input; explicit rejoin to same slot and neutral input before resuming. Never silently reassign devices. | Hold inputs, reconnect, compare diagonal/cardinal speeds. |
@@ -77,7 +77,7 @@ Camera reference: for viewport height H, player center y, half-height r and marg
 | F-03 | P0/C | Multiple independent categories can coexist: movement mapping, action-button mapping, ability assignment. | Apply combined feature; all categories work. |
 | F-04 | P0/C | Movement mappings are absolute relative to standard controls, not accumulated. Standard controls can be restored. | Apply same rotation twice; result remains same rotation; reset identity. |
 | F-05 | P0/C | Effects persist until replaced in same category or level end. Next level starts with explicit preset for controls and abilities. | Apply movement-only change; ability state persists; transition resets to preset. |
-| F-06 | P0/C | Visible traps activate once when either player enters. Simultaneous entry must not activate twice. | Cross with either/both; leave and re-enter. |
+| F-06 | P0/C | Visible overlap triggers activate once when either player enters. Simultaneous entry must not activate twice. | Cross with either/both; leave and re-enter. |
 | F-08 | P0/C | Feature activation visibly emits expanding light ring from trigger to screen edges; both players see it. | Trigger at different world positions and camera offsets. |
 | F-09 | P0/C | Slow-motion movement during exchange, not a full stop. | Move during exchange and verify normal speed returns. |
 | F-10 | P0/D | Support standard movement, 180-degree control inversion and current ability-slot exchange. | Unit-test cardinal/diagonal vectors and slot swaps. |
@@ -92,8 +92,8 @@ Camera reference: for viewport height H, player center y, half-height r and marg
 | L-01 | P0/C | Humans manually author production maps in Tiled, raster-based obstacles. Agent implements loading and integration, not production level design. | Review committed map ownership and loader. |
 | L-02 | P0/C | Split routes must place each character on its appropriate side using identity-exclusive terrain; allow return south to switch sides when needed. | Attempt wrong-side entry and backtracking. |
 | L-03 | P0/C | Design split puzzles so both characters can occupy separate routes and swap abilities when necessary. No irreversible wrong-side softlock. | Test both arrival orders, early/late swap and retreat. |
-| L-04 | P0/D | First level: safe introduction, colored barriers, exclusive split with reversed-color barriers and a reachable ability-swap trap, movement trap, reunion and goal. | Complete human-authored map and inspect intended progression. |
-| L-05 | P0/D | Prevent cross-corridor projectile bypass, ensure the ability-swap trap is reachable before blocked gates, routes compatible with camera separation, enough space for both colliding bodies. | Try bypasses and maximum separation; test both arrival orders. |
+| L-04 | P0/D | First level: safe introduction, colored barriers, exclusive split with reversed-color barriers and a reachable ability-swap overlap trigger, movement overlap trigger, reunion and goal. | Complete human-authored map and inspect intended progression. |
+| L-05 | P0/D | Prevent cross-corridor projectile bypass, ensure the ability-swap overlap trigger is reachable before blocked gates, routes compatible with camera separation, enough space for both colliding bodies. | Try bypasses and maximum separation; test both arrival orders. |
 | L-06 | P0/C | Goal completes only while both players simultaneously occupy goal field/gate. Either may leave before completion. | Enter one at a time, leave, then enter together. |
 | L-07 | P0/D | Finite orthogonal TMX, local TSX/PNG, fixed width, variable height, grid-aligned rectangles, relative asset paths. | Load disposable fixture and human map. |
 | L-08 | P0/D | Validate schema, stable IDs, bounds, spawn count, feature references, trigger area and goal capacity; errors identify map and object. | Load malformed fixtures and inspect diagnostics. |
@@ -105,7 +105,7 @@ Camera reference: for viewport height H, player center y, half-height r and marg
 
 Production levels are finite orthogonal TMX maps, 32 tiles wide with variable height. Tiles are 32x32 Tiled pixels (32 Bevy world units under current `GameTuning` defaults). Use local TSX/PNG files and grid-aligned, unrotated gameplay rectangles. Layer names and object classes, including property values and shapes, are specified in the [Tiled authoring contract in README.md](README.md#tiled-authoring-contract-v1).
 
-Maps live at `assets/levels/<level_name>.tmx` and have map properties `level_id` (positive stable integer) and `initial_preset_id` (nonempty string), plus an optional `time_limit_seconds` (positive integer) per-attempt countdown whose expiry reloads the level. TSX files and images live under `assets/tilesets/` and use relative paths. `initial_preset_id` references the level-preset registry. Trap `feature_id` properties reference the typed feature registry. A `Gameplay` Goal may specify a string `destination` relative to its containing TMX file; both players must occupy the same goal to load that destination, while a goal without one completes the run. Multiple goals may route to different TMX files. Numeric Tiled object IDs are unique within a map, are not manually changed or reused, and are scoped by `level_id` at runtime. The pinned `bevy_ecs_tiled` converts Tiled's top-left, Y-down map/object positions to Bevy world coordinates once; game systems do not flip Y again.
+Maps live at `assets/levels/<level_name>.tmx` and have map properties `level_id` (positive stable integer) and `initial_preset_id` (nonempty string), plus an optional `time_limit_seconds` (positive integer) per-attempt countdown whose expiry reloads the level. TSX files and images live under `assets/tilesets/` and use relative paths. `initial_preset_id` references the level-preset registry. `OverlapTrigger.feature_id` properties reference the typed feature registry. A `Gameplay` Goal may specify a string `destination` relative to its containing TMX file; both players must occupy the same goal to load that destination, while a goal without one completes the run. Multiple goals may route to different TMX files. Numeric Tiled object IDs are unique within a map, are not manually changed or reused, and are scoped by `level_id` at runtime. The pinned `bevy_ecs_tiled` converts Tiled's top-left, Y-down map/object positions to Bevy world coordinates once; game systems do not flip Y again.
 
 No arbitrary scripts in map properties. Destroyed barriers disappear visually and cease blocking. Structural validation does not prove puzzle solvability; human playtesting is mandatory. The disposable fixture is for editor and loader setup only and is not a production map.
 
@@ -155,7 +155,7 @@ No arbitrary scripts in map properties. Destroyed barriers disappear visually an
 |---|---|---|
 | M0 — reproducible starter | E-01–E-04, E-07–E-09, E-13 | Nix/tool versions, pinned dependency, fixture loading, task import. |
 | M1 — movement | I-01–I-08, W-01–W-09, L-01, L-07–L-10 | Two-player fixture, collision, camera, device modes, disconnect; schema handed to designers. |
-| M2 — feature loop | I-09–I-10, A-01–A-09, F-01–F-12, L-06, S-08, U-01–U-04, E-05–E-06, E-12 | Unit tests and fixture run with swap, traps, mana, barriers, goal and reset. |
+| M2 — feature loop | I-09–I-10, A-01–A-09, F-01–F-12, L-06, S-08, U-01–U-04, E-05–E-06, E-12 | Unit tests and fixture run with swap, overlap triggers, mana, barriers, goal and reset. |
 | M3 — MVP | G-01–G-06, G-08, F-13, L-02–L-05, all applicable P0, E-10–E-11 | Human-authored level completed by two humans without debug; no known softlocks; hardware and build evidence; human sign-off. |
 | M4 — post-MVP | G-07, S-07, U-05–U-08 | Progression tests, approved scoring policy. |
 | M5 — WASM/itch.io delivery | E-14 and approved presentation scope | Browser release smoke test, credits, packaging, hosted draft verification and final playtest. |
@@ -167,7 +167,7 @@ No arbitrary scripts in map properties. Destroyed barriers disappear visually an
 - [ ] Both characters collide correctly, remain visible, can reunite and backtrack.
 - [ ] Mana, cooldown, projectile color and collision behavior match requirements.
 - [ ] Absolute mappings, action swaps, ability exchange and release gating are correct.
-- [ ] Traps activate exactly once; ring, slow motion and HUD agree with state.
+- [ ] Overlap triggers activate exactly once; ring, slow motion and HUD agree with state.
 - [ ] First human-authored level requires exchange; no known bypass or softlock.
 - [ ] Both players must occupy goal simultaneously; reset is clean.
 - [ ] Two humans complete first level without debug; duration and emotional response recorded.
@@ -200,7 +200,7 @@ Do not treat these as additional confirmed requirements. They are nonblocking un
 Primary sources: original game concept, subsequent team clarifications and Q01–Q47 answers, existing AGENTS.md/README.md templates, and generated AGENTS.md/README.md/backlog.md design baseline. Latest explicit team answers override earlier suggestions. The following cross-reference preserves the questionnaire decisions:
 
 - Q01–Q10: I-01–I-08, A-03, W-01 (join, devices, diagonals, fixed binding, own actions, facing, collision, speed, disconnect).
-- Q11–Q21: F-01–F-12, I-09–I-10, U-01 (determinism, both players, stacking, absolute mapping, persistence, reset, traps, HUD, slow motion, release).
+- Q11–Q21: F-01–F-12, I-09–I-10, U-01 (determinism, both players, stacking, absolute mapping, persistence, reset, overlap triggers, HUD, slow motion, release).
 - Q22–Q29: A-01–A-09, F-05 (colors, slots, cooldown, mana, friendly collision, projectile consumption, bounce ambiguity, presets).
 - Q30–Q37: L-01, W-03–W-08, L-06 (Tiled, width, backtracking, camera, goal, viewport, raster).
 

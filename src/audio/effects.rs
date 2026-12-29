@@ -2,7 +2,7 @@ use bevy::{audio::Volume, prelude::*};
 
 use crate::{
     abilities::AbilityOutcome,
-    features::{FeatureApplied, OneShotTrap},
+    features::{FeatureApplied, OverlapTrigger},
     goal::GoalReached,
     input::MenuActivated,
     model::AbilityKind,
@@ -32,7 +32,7 @@ struct Effects {
     blue: Handle<AudioSource>,
     reflection: Handle<AudioSource>,
     barrier_break: Handle<AudioSource>,
-    trap: Handle<AudioSource>,
+    overlap_trigger: Handle<AudioSource>,
     complete: Handle<AudioSource>,
 }
 
@@ -43,7 +43,7 @@ fn preload_effects(mut commands: Commands, assets: Res<AssetServer>) {
         blue: assets.load("audio/sfx/Soft Magic Spell Cast Whoosh (Fantasy RPG).ogg"),
         reflection: assets.load("audio/sfx/Ping Sound Ricochet.ogg"),
         barrier_break: assets.load("audio/sfx/Heavy glass break 1.ogg"),
-        trap: assets.load("audio/sfx/Power down - Rpg.ogg"),
+        overlap_trigger: assets.load("audio/sfx/Power down - Rpg.ogg"),
         complete: assets.load("audio/sfx/Complete.ogg"),
     });
 }
@@ -87,14 +87,18 @@ fn play_feature_effects(
     mut commands: Commands,
     clips: Res<Effects>,
     mut features: MessageReader<FeatureApplied>,
-    traps: Query<&OneShotTrap>,
+    overlap_triggers: Query<&OverlapTrigger>,
 ) {
     for feature in features.read() {
-        if !traps.iter().any(|trap| trap.id == feature.trigger_id) {
+        // Debug shortcuts also emit FeatureApplied, but only map triggers play this cue.
+        if !overlap_triggers
+            .iter()
+            .any(|overlap_trigger| overlap_trigger.id == feature.trigger_id)
+        {
             continue;
         }
         commands.spawn((
-            one_shot("Feature sound effect", &clips.trap, 0.35),
+            one_shot("Feature sound effect", &clips.overlap_trigger, 0.35),
             DespawnOnExit(GameState::Playing),
         ));
     }
@@ -161,7 +165,7 @@ mod tests {
             &clips.blue,
             &clips.reflection,
             &clips.barrier_break,
-            &clips.trap,
+            &clips.overlap_trigger,
             &clips.complete,
         ] {
             let path = std::path::Path::new("assets").join(clip.path().unwrap().path());
@@ -225,22 +229,22 @@ mod tests {
     }
 
     #[test]
-    fn trap_feature_plays_the_trap_clip_once() {
+    fn overlap_trigger_feature_plays_the_trigger_clip_once() {
         let mut app = effects_app();
         let world = app.world_mut();
-        let trap = StableObjectId::new(LevelId::new(1), 2);
+        let overlap_trigger = StableObjectId::new(LevelId::new(1), 2);
         let feature_id = FeatureId::new("swap_abilities");
-        world.spawn(OneShotTrap {
-            id: trap,
+        world.spawn(OverlapTrigger {
+            id: overlap_trigger,
             feature_id: feature_id.clone(),
             bounds: WorldRect {
                 min: Vec2::ZERO,
                 max: Vec2::ONE,
             },
-            consumed: true,
+            activated: true,
         });
         world.write_message(FeatureApplied {
-            trigger_id: trap,
+            trigger_id: overlap_trigger,
             feature_id,
             world_origin: Vec2::ZERO,
         });

@@ -198,12 +198,12 @@
     <property name="destination" value="level-004.tmx"/>
    </properties>
   </object>
-  <object id="94" name="Trap" type="Trap" x="512" y="288" width="32" height="32">
+  <object id="94" name="Overlap trigger" type="OverlapTrigger" x="512" y="288" width="32" height="32">
    <properties>
     <property name="feature_id" value="invert_controls"/>
    </properties>
   </object>
-  <object id="95" name="Trap" type="Trap" x="512" y="320" width="32" height="32">
+  <object id="95" name="Overlap trigger" type="OverlapTrigger" x="512" y="320" width="32" height="32">
    <properties>
     <property name="feature_id" value="invert_controls"/>
    </properties>
@@ -248,7 +248,7 @@
     <property name="color" value="red"/>
    </properties>
   </object>
-  <object id="108" name="Ability Exchange Trap" type="Trap" x="896" y="544" width="64" height="32">
+  <object id="108" name="Ability exchange overlap trigger" type="OverlapTrigger" x="896" y="544" width="64" height="32">
    <properties>
     <property name="feature_id" value="swap_abilities"/>
    </properties>

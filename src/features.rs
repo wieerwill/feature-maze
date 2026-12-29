@@ -46,11 +46,17 @@ pub struct FeatureRequest {
 }
 
 #[derive(Component, Clone, Debug, PartialEq)]
-pub struct OneShotTrap {
+pub struct OverlapTrigger {
     pub id: StableObjectId,
     pub feature_id: FeatureId,
     pub bounds: WorldRect,
-    pub consumed: bool,
+    pub activated: bool,
+}
+
+impl OverlapTrigger {
+    fn matches(&self, notification: &FeatureApplied) -> bool {
+        self.id == notification.trigger_id && self.feature_id == notification.feature_id
+    }
 }
 
 #[derive(Resource, Default)]
@@ -95,7 +101,7 @@ impl Plugin for FeaturePlugin {
             .add_message::<FeatureApplied>()
             .add_systems(
                 Update,
-                detect_trap_entries
+                detect_overlap_trigger_entries
                     .in_set(GameplaySet::InteractionsAndTriggerCollection)
                     .run_if(in_state(GameState::Playing)),
             )
@@ -108,7 +114,7 @@ impl Plugin for FeaturePlugin {
             )
             .add_systems(
                 Update,
-                consume_applied_traps
+                activate_applied_overlap_triggers
                     .after(apply_feature_transactions)
                     .in_set(GameplaySet::FeatureApplication)
                     .run_if(in_state(GameState::Playing)),
@@ -216,18 +222,23 @@ fn order_and_deduplicate_requests(requests: Vec<FeatureRequest>) -> Vec<FeatureR
 
     features_by_trigger
         .into_iter()
-        .filter_map(|(trigger_id, mut features)| {
-            if features.len() != 1 {
-                return None;
-            }
-            let (feature_id, world_origin) = features.pop_first().expect("one feature was checked");
-            Some(FeatureRequest {
-                trigger_id,
-                feature_id,
-                world_origin,
-            })
-        })
+        .filter_map(single_feature_request)
         .collect()
+}
+
+fn single_feature_request(
+    (trigger_id, mut features): (StableObjectId, BTreeMap<FeatureId, Vec2>),
+) -> Option<FeatureRequest> {
+    // Conflicting feature IDs invalidate the trigger so key order never picks a winner.
+    if features.len() != 1 {
+        return None;
+    }
+    let (feature_id, world_origin) = features.pop_first()?;
+    Some(FeatureRequest {
+        trigger_id,
+        feature_id,
+        world_origin,
+    })
 }
 
 #[derive(SystemParam)]
@@ -237,6 +248,60 @@ pub(crate) struct FeatureControls<'w> {
     movement_intents: ResMut<'w, MappedMovementIntent>,
     input_gate: ResMut<'w, InputGate>,
     action_buffer: ResMut<'w, SemanticActionBuffer>,
+}
+
+#[derive(Clone, Copy)]
+struct PlayerFeatureUsers {
+    entities: [Entity; 2],
+    slots: [AbilitySlots; 2],
+}
+
+fn collect_player_feature_users(
+    players: &mut Query<(Entity, &PlayerIdentity, &mut AbilitySlots)>,
+) -> Option<PlayerFeatureUsers> {
+    let mut entities = [None; 2];
+    let mut slots = [None; 2];
+    for (entity, identity, ability_slots) in players.iter_mut() {
+        let index = player_index(identity.player_id());
+        if entities[index].replace(entity).is_some() {
+            return None;
+        }
+        slots[index] = Some(*ability_slots);
+    }
+    Some(PlayerFeatureUsers {
+        entities: [entities[0]?, entities[1]?],
+        slots: [slots[0]?, slots[1]?],
+    })
+}
+
+fn write_ability_slots(
+    players: &mut Query<(Entity, &PlayerIdentity, &mut AbilitySlots)>,
+    users: PlayerFeatureUsers,
+    slots: [AbilitySlots; 2],
+) {
+    for (entity, new_slots) in users.entities.into_iter().zip(slots) {
+        if let Ok((_, _, mut ability_slots)) = players.get_mut(entity) {
+            *ability_slots = new_slots;
+        }
+    }
+}
+
+fn commit_prepared_feature(
+    controls: &mut FeatureControls,
+    prepared: PreparedFeatureState,
+    request: &FeatureRequest,
+    notifications: &mut MessageWriter<FeatureApplied>,
+) {
+    *controls.mappings = prepared.mappings;
+    // A buffered press or held control could otherwise fire a newly acquired spell.
+    controls.movement_intents.clear();
+    controls.input_gate.block_until_neutral();
+    controls.action_buffer.clear();
+    notifications.write(FeatureApplied {
+        trigger_id: request.trigger_id,
+        feature_id: request.feature_id.clone(),
+        world_origin: request.world_origin,
+    });
 }
 
 pub(crate) fn apply_feature_transactions(
@@ -250,79 +315,56 @@ pub(crate) fn apply_feature_transactions(
         let Some(definition) = config.feature_registry.feature(&request.feature_id) else {
             continue;
         };
-
-        let mut entities = [None; 2];
-        let mut current_slots = [None; 2];
-        let mut duplicate_player = false;
-        for (entity, identity, slots) in &mut players {
-            let index = player_index(identity.player_id());
-            if entities[index].replace(entity).is_some() {
-                duplicate_player = true;
-            }
-            current_slots[index] = Some(*slots);
-        }
-        if duplicate_player || entities.iter().any(Option::is_none) {
-            continue;
-        }
-        let [Some(first_entity), Some(second_entity)] = entities else {
-            continue;
-        };
-        let [Some(first_slots), Some(second_slots)] = current_slots else {
+        // Each swap must see the slots left by earlier triggers in this update.
+        let Some(users) = collect_player_feature_users(&mut players) else {
             continue;
         };
 
-        let prepared =
-            prepare_feature_state(definition, *controls.mappings, [first_slots, second_slots]);
-
-        if let Ok((_, _, mut slots)) = players.get_mut(first_entity) {
-            *slots = prepared.slots[0];
-        }
-        if let Ok((_, _, mut slots)) = players.get_mut(second_entity) {
-            *slots = prepared.slots[1];
-        }
-        *controls.mappings = prepared.mappings;
-        controls.movement_intents.clear();
-        controls.input_gate.block_until_neutral();
-        controls.action_buffer.clear();
-        notifications.write(FeatureApplied {
-            trigger_id: request.trigger_id,
-            feature_id: request.feature_id,
-            world_origin: request.world_origin,
-        });
+        let prepared = prepare_feature_state(definition, *controls.mappings, users.slots);
+        write_ability_slots(&mut players, users, prepared.slots);
+        commit_prepared_feature(&mut controls, prepared, &request, &mut notifications);
     }
 }
 
-fn detect_trap_entries(
+fn detect_overlap_trigger_entries(
     players: Query<(&PlayerBody, &PlayerMovementSegment)>,
-    traps: Query<&OneShotTrap>,
+    overlap_triggers: Query<&OverlapTrigger>,
     mut requests: ResMut<PendingFeatureRequests>,
 ) {
-    for trap in &traps {
-        if trap.consumed
-            || !players.iter().any(|(body, segment)| {
-                segment_enters_trigger(segment.start, segment.end, body.half_extents, trap.bounds)
-            })
+    for overlap_trigger in &overlap_triggers {
+        if !overlap_trigger.activated && any_player_enters_trigger(&players, overlap_trigger.bounds)
         {
-            continue;
+            requests.enqueue_at(
+                overlap_trigger.id,
+                overlap_trigger.feature_id.clone(),
+                overlap_trigger.bounds.center(),
+            );
         }
-        requests.enqueue_at(
-            trap.id,
-            trap.feature_id.clone(),
-            (trap.bounds.min + trap.bounds.max) / 2.0,
-        );
     }
 }
 
-fn consume_applied_traps(
+fn any_player_enters_trigger(
+    players: &Query<(&PlayerBody, &PlayerMovementSegment)>,
+    bounds: WorldRect,
+) -> bool {
+    players.iter().any(|(body, segment)| {
+        segment_enters_trigger(segment.start, segment.end, body.half_extents, bounds)
+    })
+}
+
+fn activate_applied_overlap_triggers(
     mut applied: MessageReader<FeatureApplied>,
-    mut traps: Query<&mut OneShotTrap>,
+    mut overlap_triggers: Query<&mut OverlapTrigger>,
 ) {
     for notification in applied.read() {
-        if let Some(mut trap) = traps.iter_mut().find(|trap| {
-            trap.id == notification.trigger_id && trap.feature_id == notification.feature_id
-        }) {
-            trap.consumed = true;
-        }
+        let Some(mut overlap_trigger) = overlap_triggers
+            .iter_mut()
+            .find(|overlap_trigger| overlap_trigger.matches(notification))
+        else {
+            continue;
+        };
+        // A failed transaction must leave the trigger available for the next crossing.
+        overlap_trigger.activated = true;
     }
 }
 
@@ -332,45 +374,50 @@ fn segment_enters_trigger(
     player_half_extents: Vec2,
     bounds: WorldRect,
 ) -> bool {
-    let expanded = WorldRect {
-        min: bounds.min - player_half_extents,
-        max: bounds.max + player_half_extents,
-    };
-    if point_in_rect(start, expanded) {
+    // Expand by the player's half-extents so the center path also detects glancing hits.
+    let trigger_area = bounds.expanded(player_half_extents);
+    if trigger_area.contains(start) {
         return false;
     }
+    segment_intersects_rect(start, end, trigger_area)
+}
 
+fn segment_intersects_rect(start: Vec2, end: Vec2, bounds: WorldRect) -> bool {
     let delta = end - start;
-    let mut entry = 0.0_f32;
-    let mut exit = 1.0_f32;
-    for axis in 0..2 {
-        let (origin, movement, minimum, maximum) = if axis == 0 {
-            (start.x, delta.x, expanded.min.x, expanded.max.x)
-        } else {
-            (start.y, delta.y, expanded.min.y, expanded.max.y)
+    // Both axes must be inside the rectangle at the same fraction of the movement.
+    let mut entry_time = 0.0_f32;
+    let mut exit_time = 1.0_f32;
+    for (origin, axis_movement, minimum, maximum) in [
+        (start.x, delta.x, bounds.min.x, bounds.max.x),
+        (start.y, delta.y, bounds.min.y, bounds.max.y),
+    ] {
+        let Some((axis_entry, axis_exit)) =
+            overlap_interval_on_axis(origin, axis_movement, minimum, maximum)
+        else {
+            return false;
         };
-        if movement == 0.0 {
-            if origin < minimum || origin > maximum {
-                return false;
-            }
-            continue;
-        }
-        let first = (minimum - origin) / movement;
-        let second = (maximum - origin) / movement;
-        entry = entry.max(first.min(second));
-        exit = exit.min(first.max(second));
-        if entry > exit {
+        entry_time = entry_time.max(axis_entry);
+        exit_time = exit_time.min(axis_exit);
+        if entry_time > exit_time {
             return false;
         }
     }
-    exit >= 0.0 && entry <= 1.0
+    exit_time >= 0.0 && entry_time <= 1.0
 }
 
-fn point_in_rect(point: Vec2, bounds: WorldRect) -> bool {
-    point.x >= bounds.min.x
-        && point.x <= bounds.max.x
-        && point.y >= bounds.min.y
-        && point.y <= bounds.max.y
+fn overlap_interval_on_axis(
+    origin: f32,
+    movement: f32,
+    minimum: f32,
+    maximum: f32,
+) -> Option<(f32, f32)> {
+    if movement == 0.0 {
+        let within_axis = origin >= minimum && origin <= maximum;
+        return within_axis.then_some((f32::NEG_INFINITY, f32::INFINITY));
+    }
+    let first = (minimum - origin) / movement;
+    let second = (maximum - origin) / movement;
+    Some((first.min(second), first.max(second)))
 }
 
 fn player_index(player: PlayerId) -> usize {
@@ -385,9 +432,9 @@ mod tests {
     use bevy::prelude::*;
 
     use super::{
-        AbilityExchange, FeatureApplied, FeatureDefinition, FeatureRegistry, OneShotTrap,
-        PendingFeatureRequests, PlayerFeatureEffect, apply_feature_transactions,
-        consume_applied_traps, detect_trap_entries, prepare_feature_state,
+        AbilityExchange, FeatureApplied, FeatureDefinition, FeatureRegistry, OverlapTrigger,
+        PendingFeatureRequests, PlayerFeatureEffect, activate_applied_overlap_triggers,
+        apply_feature_transactions, detect_overlap_trigger_entries, prepare_feature_state,
     };
     use crate::{
         abilities::AbilityResources,
@@ -427,9 +474,9 @@ mod tests {
             .add_systems(
                 Update,
                 (
-                    detect_trap_entries,
+                    detect_overlap_trigger_entries,
                     apply_feature_transactions,
-                    consume_applied_traps,
+                    activate_applied_overlap_triggers,
                     collect_notifications,
                 )
                     .chain()
@@ -501,16 +548,16 @@ mod tests {
         StableObjectId::new(LevelId::new(1), object)
     }
 
-    fn spawn_trap(app: &mut App, object: u32, feature_id: &str) -> Entity {
+    fn spawn_overlap_trigger(app: &mut App, object: u32, feature_id: &str) -> Entity {
         app.world_mut()
-            .spawn(OneShotTrap {
+            .spawn(OverlapTrigger {
                 id: object_id(object),
                 feature_id: FeatureId::new(feature_id),
                 bounds: WorldRect {
                     min: Vec2::splat(-16.0),
                     max: Vec2::splat(16.0),
                 },
-                consumed: false,
+                activated: false,
             })
             .id()
     }
@@ -861,7 +908,7 @@ mod tests {
     }
 
     #[test]
-    fn either_player_can_cross_a_trap_without_tunneling() {
+    fn either_player_can_cross_an_overlap_trigger_without_tunneling() {
         for triggering_player in PlayerId::ALL {
             let mut app = feature_test_app();
             let players = spawn_players(
@@ -871,7 +918,7 @@ mod tests {
                     AbilitySlots::starting_for(CharacterKind::Druid),
                 ],
             );
-            let trap = spawn_trap(&mut app, 5, "invert_controls");
+            let overlap_trigger = spawn_overlap_trigger(&mut app, 5, "invert_controls");
             let active_index = usize::from(triggering_player == PlayerId::Two);
             set_segment(
                 &mut app,
@@ -888,7 +935,12 @@ mod tests {
 
             app.update();
 
-            assert!(app.world().get::<OneShotTrap>(trap).unwrap().consumed);
+            assert!(
+                app.world()
+                    .get::<OverlapTrigger>(overlap_trigger)
+                    .unwrap()
+                    .activated
+            );
             assert_eq!(
                 app.world()
                     .resource::<InputMappings>()
@@ -911,7 +963,7 @@ mod tests {
             AbilitySlots::starting_for(CharacterKind::Druid),
         ];
         let players = spawn_players(&mut app, slots);
-        let trap = spawn_trap(&mut app, 6, "swap_abilities");
+        let overlap_trigger = spawn_overlap_trigger(&mut app, 6, "swap_abilities");
         for player in players {
             set_segment(
                 &mut app,
@@ -923,7 +975,12 @@ mod tests {
 
         app.update();
 
-        assert!(app.world().get::<OneShotTrap>(trap).unwrap().consumed);
+        assert!(
+            app.world()
+                .get::<OverlapTrigger>(overlap_trigger)
+                .unwrap()
+                .activated
+        );
         assert_eq!(app.world().get::<AbilitySlots>(players[0]), Some(&slots[1]));
         assert_eq!(app.world().get::<AbilitySlots>(players[1]), Some(&slots[0]));
         assert_eq!(app.world().resource::<AppliedNotifications>().0.len(), 1);
@@ -944,7 +1001,7 @@ mod tests {
     }
 
     #[test]
-    fn failed_activation_does_not_consume_the_trap() {
+    fn failed_activation_does_not_activate_the_overlap_trigger() {
         let mut app = feature_test_app();
         let players = spawn_players(
             &mut app,
@@ -953,7 +1010,7 @@ mod tests {
                 AbilitySlots::starting_for(CharacterKind::Druid),
             ],
         );
-        let trap = spawn_trap(&mut app, 8, "late_registration");
+        let overlap_trigger = spawn_overlap_trigger(&mut app, 8, "late_registration");
         set_segment(
             &mut app,
             players[0],
@@ -963,7 +1020,12 @@ mod tests {
 
         app.update();
 
-        assert!(!app.world().get::<OneShotTrap>(trap).unwrap().consumed);
+        assert!(
+            !app.world()
+                .get::<OverlapTrigger>(overlap_trigger)
+                .unwrap()
+                .activated
+        );
         assert!(app.world().resource::<AppliedNotifications>().0.is_empty());
 
         app.world_mut()
@@ -982,7 +1044,12 @@ mod tests {
         );
         app.update();
 
-        assert!(app.world().get::<OneShotTrap>(trap).unwrap().consumed);
+        assert!(
+            app.world()
+                .get::<OverlapTrigger>(overlap_trigger)
+                .unwrap()
+                .activated
+        );
         assert_eq!(app.world().resource::<AppliedNotifications>().0.len(), 1);
     }
 }

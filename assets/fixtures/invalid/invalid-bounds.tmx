@@ -21,10 +21,10 @@
   <object id="4" class="Spawn" x="1008" y="560">
    <point /><properties><property name="character" type="string" value="druid" /></properties>
   </object>
-  <object id="5" class="Trap" x="128" y="64" width="64" height="32">
+  <object id="5" class="OverlapTrigger" x="128" y="64" width="64" height="32">
    <properties><property name="feature_id" type="string" value="invert_controls" /></properties>
   </object>
-  <object id="6" class="Trap" x="256" y="128" width="64" height="32">
+  <object id="6" class="OverlapTrigger" x="256" y="128" width="64" height="32">
    <properties><property name="feature_id" type="string" value="swap_abilities" /></properties>
   </object>
   <object id="8" class="Goal" x="992" y="480" width="64" height="64" />

@@ -11,11 +11,11 @@ use crate::{
         BLUE_DOOR_IMAGE, BUTTON_PRESSED_IMAGE, BUTTON_UNPRESSED_IMAGE, RED_DOOR_IMAGE,
         RuntimeButton, RuntimeDoor,
     },
-    features::{FeatureRegistry, OneShotTrap},
+    features::{FeatureRegistry, OverlapTrigger},
     level_timer::LevelTimer,
     model::{
-        AbilityKind, AbilitySlots, CharacterKind, GameTuning, PlayerId, PlayerIdentity,
-        StableObjectId,
+        AbilityKind, AbilityPreset, AbilitySlots, CharacterKind, GameTuning, LevelId, PlayerId,
+        PlayerIdentity, StableObjectId,
     },
     player::{
         PLAYER_SPRITE_COLUMNS, PLAYER_SPRITE_SHEET_PATH, PlayerBody, PlayerFacing,
@@ -26,7 +26,7 @@ use crate::{
 
 use super::{
     DEFAULT_LEVEL_ASSET_PATH, DEFAULT_LEVEL_DEFINITION_PATH,
-    level::{BarrierState, CollisionGeometry, LevelDefinition, LevelObject},
+    level::{BarrierState, CollisionGeometry, FeatureId, LevelDefinition, LevelObject, WorldRect},
     terrain::{TerrainTextureArray, TerrainTextureAssets, TerrainTextureRegistry},
     terrain_blending::{TerrainBlendField, TerrainBlendMaterial, TerrainBlendNoiseConfig},
     terrain_rendering::{
@@ -191,10 +191,16 @@ fn begin_level_load(
     lifecycle.status = LevelLoadStatus::WaitingForAssets;
 }
 
+fn registry_keys(config: &LevelLifecycleConfig) -> (Vec<&str>, Vec<&str>) {
+    (
+        config.feature_registry.feature_ids().collect(),
+        config.feature_registry.preset_ids().collect(),
+    )
+}
+
 #[cfg(test)]
 fn load_validated_level(config: &LevelLifecycleConfig) -> Result<LevelDefinition, String> {
-    let features: Vec<_> = config.feature_registry.feature_ids().collect();
-    let presets: Vec<_> = config.feature_registry.preset_ids().collect();
+    let (features, presets) = registry_keys(config);
     LevelDefinition::load_validated(&config.definition_path, &features, &presets)
 }
 
@@ -202,8 +208,7 @@ fn validate_loaded_level(
     config: &LevelLifecycleConfig,
     map: &bevy_ecs_tiled::tiled::Map,
 ) -> Result<LevelDefinition, String> {
-    let features: Vec<_> = config.feature_registry.feature_ids().collect();
-    let presets: Vec<_> = config.feature_registry.preset_ids().collect();
+    let (features, presets) = registry_keys(config);
     let definition = LevelDefinition::from_tiled_map(map)?;
     definition.validate(&features, &presets)?;
     Ok(definition)
@@ -382,10 +387,12 @@ fn spawn_level_objects(
         .feature_registry
         .ability_preset(&definition.initial_preset)
         .expect("level validation ensures its ability preset is registered");
-    let red_door_image = asset_server.load(RED_DOOR_IMAGE);
-    let blue_door_image = asset_server.load(BLUE_DOOR_IMAGE);
-    let button_unpressed_image = asset_server.load(BUTTON_UNPRESSED_IMAGE);
-    let button_pressed_image = asset_server.load(BUTTON_PRESSED_IMAGE);
+    let images = LevelObjectImages {
+        red_door: asset_server.load(RED_DOOR_IMAGE),
+        blue_door: asset_server.load(BLUE_DOOR_IMAGE),
+        button_unpressed: asset_server.load(BUTTON_UNPRESSED_IMAGE),
+        button_pressed: asset_server.load(BUTTON_PRESSED_IMAGE),
+    };
     let player_sprite_sheet = asset_server.load(PLAYER_SPRITE_SHEET_PATH);
     let player_sprite_layout = texture_atlases.add(TextureAtlasLayout::from_grid(
         UVec2::splat(tuning.tile_size_world_units as u32),
@@ -394,12 +401,39 @@ fn spawn_level_objects(
         None,
         None,
     ));
-    let player_sprite_assets = PlayerSpriteAssets {
-        sheet: player_sprite_sheet,
-        layout: player_sprite_layout,
-        tile_size: tuning.tile_size_world_units,
+    let context = LevelObjectSpawnContext {
+        level_id: definition.id,
+        ability_preset,
+        tuning,
+        images,
+        player_sprites: PlayerSpriteAssets {
+            sheet: player_sprite_sheet,
+            layout: player_sprite_layout,
+            tile_size: tuning.tile_size_world_units,
+        },
     };
     for object in &definition.objects {
+        context.spawn(commands, object);
+    }
+}
+
+struct LevelObjectImages {
+    red_door: Handle<Image>,
+    blue_door: Handle<Image>,
+    button_unpressed: Handle<Image>,
+    button_pressed: Handle<Image>,
+}
+
+struct LevelObjectSpawnContext<'a> {
+    level_id: LevelId,
+    ability_preset: AbilityPreset,
+    tuning: &'a GameTuning,
+    images: LevelObjectImages,
+    player_sprites: PlayerSpriteAssets,
+}
+
+impl LevelObjectSpawnContext<'_> {
+    fn spawn(&self, commands: &mut Commands, object: &LevelObject) {
         match object {
             LevelObject::Spawn {
                 id,
@@ -410,108 +444,180 @@ fn spawn_level_objects(
                 *id,
                 *character,
                 *position,
-                ability_preset.slots_for(*character),
-                AbilityResources::full(tuning),
-                &player_sprite_assets,
+                self.ability_preset.slots_for(*character),
+                AbilityResources::full(self.tuning),
+                &self.player_sprites,
             ),
-            LevelObject::Barrier { id, color, bounds }
-            | LevelObject::Destructible { id, color, bounds } => {
-                let kind = if matches!(object, LevelObject::Destructible { .. }) {
-                    "stone"
-                } else {
-                    "barrier"
-                };
-                let (color_name, render_color) = match color {
-                    AbilityKind::RedFireball => ("Red", Color::srgb(0.82, 0.16, 0.14)),
-                    AbilityKind::BlueFireball => ("Blue", Color::srgb(0.18, 0.35, 0.86)),
-                };
-                let center = (bounds.min + bounds.max) / 2.0;
-                let mut entity = commands.spawn((
-                    LevelOwned,
-                    Name::new(format!("{color_name} {kind} {}", id.object())),
-                    AuthoredLevelObject(object.clone()),
-                    BarrierState {
-                        id: *id,
-                        color: *color,
-                    },
-                ));
-                if matches!(object, LevelObject::Barrier { .. }) {
-                    entity.insert((
-                        Sprite::from_color(render_color, bounds.max - bounds.min),
-                        Transform::from_translation(center.extend(1.0)),
-                    ));
-                }
+            LevelObject::Barrier { id, color, bounds } => {
+                self.spawn_barrier(commands, object, *id, *color, *bounds);
             }
-            LevelObject::Trap {
+            LevelObject::Destructible { id, color, .. } => {
+                self.spawn_destructible(commands, object, *id, *color);
+            }
+            LevelObject::OverlapTrigger {
                 id,
                 feature_id,
                 bounds,
-            } => {
-                commands.spawn((
-                    LevelOwned,
-                    Name::new(format!("Feature trap {}", id.object())),
-                    AuthoredLevelObject(object.clone()),
-                    OneShotTrap {
-                        id: *id,
-                        feature_id: feature_id.clone(),
-                        bounds: *bounds,
-                        consumed: false,
-                    },
-                ));
-            }
+            } => self.spawn_overlap_trigger(commands, object, *id, feature_id.clone(), *bounds),
             LevelObject::Door { id, color, bounds } => {
-                let (color_name, image) = match color {
-                    AbilityKind::RedFireball => ("Red", red_door_image.clone()),
-                    AbilityKind::BlueFireball => ("Blue", blue_door_image.clone()),
-                };
-                let center = (bounds.min + bounds.max) / 2.0;
-                commands.spawn((
-                    LevelOwned,
-                    Name::new(format!("{color_name} door {}", id.object())),
-                    AuthoredLevelObject(object.clone()),
-                    RuntimeDoor {
-                        id: *id,
-                        bounds: *bounds,
-                        is_open: false,
-                        closed_image: image.clone(),
-                    },
-                    Sprite::from_image(image),
-                    Transform::from_translation(center.extend(1.0)),
-                    Visibility::Visible,
-                ));
+                self.spawn_door(commands, object, *id, *color, *bounds);
             }
             LevelObject::Button {
                 id,
                 door_id,
                 bounds,
-            } => {
-                let center = (bounds.min + bounds.max) / 2.0;
-                commands.spawn((
-                    LevelOwned,
-                    Name::new(format!("Door button {}", id.object())),
-                    AuthoredLevelObject(object.clone()),
-                    RuntimeButton {
-                        id: *id,
-                        door_id: *door_id,
-                        bounds: *bounds,
-                        is_pressed: false,
-                        unpressed_image: button_unpressed_image.clone(),
-                        pressed_image: button_pressed_image.clone(),
-                    },
-                    Sprite::from_image(button_unpressed_image.clone()),
-                    Transform::from_translation(center.extend(1.0)),
-                ));
-            }
-            _ => {
-                let id = object_id(object);
-                commands.spawn((
-                    LevelOwned,
-                    Name::new(format!("Level {} object {}", definition.id.get(), id)),
-                    AuthoredLevelObject(object.clone()),
-                ));
-            }
+            } => self.spawn_button(commands, object, *id, *door_id, *bounds),
+            LevelObject::Solid { .. }
+            | LevelObject::Traversal { .. }
+            | LevelObject::Goal { .. } => self.spawn_authored_placeholder(commands, object),
         }
     }
+
+    fn spawn_barrier(
+        &self,
+        commands: &mut Commands,
+        object: &LevelObject,
+        id: StableObjectId,
+        color: AbilityKind,
+        bounds: WorldRect,
+    ) {
+        let entity = spawn_barrier_state(commands, object, id, color, "barrier");
+        commands.entity(entity).insert((
+            Sprite::from_color(barrier_render_color(color), bounds.size()),
+            bounds_transform(bounds),
+        ));
+    }
+
+    fn spawn_destructible(
+        &self,
+        commands: &mut Commands,
+        object: &LevelObject,
+        id: StableObjectId,
+        color: AbilityKind,
+    ) {
+        // The Decoration layer supplies the stone artwork, so a sprite would draw it twice.
+        spawn_barrier_state(commands, object, id, color, "stone");
+    }
+
+    fn spawn_door(
+        &self,
+        commands: &mut Commands,
+        object: &LevelObject,
+        id: StableObjectId,
+        color: AbilityKind,
+        bounds: WorldRect,
+    ) {
+        let color_name = ability_color_name(color);
+        let image = match color {
+            AbilityKind::RedFireball => self.images.red_door.clone(),
+            AbilityKind::BlueFireball => self.images.blue_door.clone(),
+        };
+        commands.spawn((
+            LevelOwned,
+            Name::new(format!("{color_name} door {}", id.object())),
+            AuthoredLevelObject(object.clone()),
+            RuntimeDoor {
+                id,
+                bounds,
+                is_open: false,
+                closed_image: image.clone(),
+            },
+            Sprite::from_image(image),
+            bounds_transform(bounds),
+            Visibility::Visible,
+        ));
+    }
+
+    fn spawn_button(
+        &self,
+        commands: &mut Commands,
+        object: &LevelObject,
+        id: StableObjectId,
+        door_id: StableObjectId,
+        bounds: WorldRect,
+    ) {
+        commands.spawn((
+            LevelOwned,
+            Name::new(format!("Door button {}", id.object())),
+            AuthoredLevelObject(object.clone()),
+            RuntimeButton {
+                id,
+                door_id,
+                bounds,
+                is_pressed: false,
+                unpressed_image: self.images.button_unpressed.clone(),
+                pressed_image: self.images.button_pressed.clone(),
+            },
+            Sprite::from_image(self.images.button_unpressed.clone()),
+            bounds_transform(bounds),
+        ));
+    }
+
+    fn spawn_overlap_trigger(
+        &self,
+        commands: &mut Commands,
+        object: &LevelObject,
+        id: StableObjectId,
+        feature_id: FeatureId,
+        bounds: WorldRect,
+    ) {
+        commands.spawn((
+            LevelOwned,
+            Name::new(format!("Feature overlap trigger {}", id.object())),
+            AuthoredLevelObject(object.clone()),
+            OverlapTrigger {
+                id,
+                feature_id,
+                bounds,
+                activated: false,
+            },
+        ));
+    }
+
+    fn spawn_authored_placeholder(&self, commands: &mut Commands, object: &LevelObject) {
+        let id = object.id().object();
+        commands.spawn((
+            LevelOwned,
+            Name::new(format!("Level {} object {}", self.level_id.get(), id)),
+            AuthoredLevelObject(object.clone()),
+        ));
+    }
+}
+
+fn ability_color_name(color: AbilityKind) -> &'static str {
+    match color {
+        AbilityKind::RedFireball => "Red",
+        AbilityKind::BlueFireball => "Blue",
+    }
+}
+
+fn barrier_render_color(color: AbilityKind) -> Color {
+    match color {
+        AbilityKind::RedFireball => Color::srgb(0.82, 0.16, 0.14),
+        AbilityKind::BlueFireball => Color::srgb(0.18, 0.35, 0.86),
+    }
+}
+
+fn bounds_transform(bounds: WorldRect) -> Transform {
+    Transform::from_translation(bounds.center().extend(1.0))
+}
+
+fn spawn_barrier_state(
+    commands: &mut Commands,
+    object: &LevelObject,
+    id: StableObjectId,
+    color: AbilityKind,
+    kind: &str,
+) -> Entity {
+    let color_name = ability_color_name(color);
+    commands
+        .spawn((
+            LevelOwned,
+            Name::new(format!("{color_name} {kind} {}", id.object())),
+            AuthoredLevelObject(object.clone()),
+            BarrierState { id, color },
+        ))
+        .id()
 }
 
 struct PlayerSpriteAssets {
@@ -560,20 +666,6 @@ fn spawn_player(
         sprite,
         Transform::from_translation(position.extend(2.0)),
     ));
-}
-
-fn object_id(object: &LevelObject) -> u32 {
-    match object {
-        LevelObject::Spawn { id, .. }
-        | LevelObject::Solid { id, .. }
-        | LevelObject::Traversal { id, .. }
-        | LevelObject::Barrier { id, .. }
-        | LevelObject::Destructible { id, .. }
-        | LevelObject::Door { id, .. }
-        | LevelObject::Button { id, .. }
-        | LevelObject::Trap { id, .. }
-        | LevelObject::Goal { id, .. } => id.object(),
-    }
 }
 
 fn despawn_level_entities(commands: &mut Commands) {
@@ -628,7 +720,7 @@ mod tests {
         abilities::{AbilityPlugin, AbilityResources, Projectile},
         debug::DebugPlugin,
         doors::{DoorsPlugin, RuntimeButton, RuntimeDoor},
-        features::{FeaturePlugin, OneShotTrap},
+        features::{FeaturePlugin, OverlapTrigger},
         goal::GoalPlugin,
         input::{
             ActionEdge, InputGate, InputMappings, LobbyAssignments, LobbyMode, LobbyPlugin,
@@ -1086,7 +1178,7 @@ mod tests {
     }
 
     #[test]
-    fn default_gameplay_map_validates_with_obstacles_and_trap() {
+    fn default_gameplay_map_validates_with_obstacles_and_overlap_trigger() {
         let config = LevelLifecycleConfig::default();
         let definition =
             load_validated_level(&config).expect("the map the game starts must validate");
@@ -1118,7 +1210,7 @@ mod tests {
             definition
                 .objects
                 .iter()
-                .filter(|object| matches!(object, LevelObject::Trap { .. }))
+                .filter(|object| matches!(object, LevelObject::OverlapTrigger { .. }))
                 .count(),
             4
         );
@@ -1201,27 +1293,27 @@ mod tests {
     }
 
     #[test]
-    fn default_example_trap_spawns_and_activates_once() {
+    fn default_example_overlap_trigger_spawns_and_activates_once() {
         let (mut app, definition) = m2_fixture_test_app(LevelLifecycleConfig::default());
-        let (trap_id, trap_feature, trap_bounds) = definition
+        let (overlap_trigger_id, overlap_trigger_feature, overlap_trigger_bounds) = definition
             .objects
             .iter()
             .find_map(|object| match object {
-                LevelObject::Trap {
+                LevelObject::OverlapTrigger {
                     id,
                     feature_id,
                     bounds,
                 } => Some((*id, feature_id.as_str(), *bounds)),
                 _ => None,
             })
-            .expect("default example should have a trap");
-        assert_eq!(trap_feature, "invert_controls");
+            .expect("default example should have an overlap trigger");
+        assert_eq!(overlap_trigger_feature, "invert_controls");
         let tile_size = 32.0;
         for coordinate in [
-            trap_bounds.min.x,
-            trap_bounds.min.y,
-            trap_bounds.max.x,
-            trap_bounds.max.y,
+            overlap_trigger_bounds.min.x,
+            overlap_trigger_bounds.min.y,
+            overlap_trigger_bounds.max.x,
+            overlap_trigger_bounds.max.y,
         ] {
             assert_eq!(coordinate.rem_euclid(tile_size), 0.0);
         }
@@ -1237,14 +1329,16 @@ mod tests {
                 | LevelObject::Traversal { bounds, .. }
                 | LevelObject::Barrier { bounds, .. }
                 | LevelObject::Goal { bounds, .. } => Some(*bounds),
-                LevelObject::Trap { id, bounds, .. } if *id != trap_id => Some(*bounds),
+                LevelObject::OverlapTrigger { id, bounds, .. } if *id != overlap_trigger_id => {
+                    Some(*bounds)
+                }
                 _ => None,
             };
-            assert!(bounds.is_none_or(|bounds| !overlaps(trap_bounds, bounds)));
+            assert!(bounds.is_none_or(|bounds| !overlaps(overlap_trigger_bounds, bounds)));
         }
         let trigger_with_player = WorldRect {
-            min: trap_bounds.min - Vec2::splat(16.0),
-            max: trap_bounds.max + Vec2::splat(16.0),
+            min: overlap_trigger_bounds.min - Vec2::splat(16.0),
+            max: overlap_trigger_bounds.max + Vec2::splat(16.0),
         };
         let mut has_clear_approach = false;
         for object in &definition.objects {
@@ -1260,7 +1354,7 @@ mod tests {
                         || position.y < trigger_with_player.min.y
                         || position.y > trigger_with_player.max.y
                 );
-                let center = (trap_bounds.min + trap_bounds.max) / 2.0;
+                let center = (overlap_trigger_bounds.min + overlap_trigger_bounds.max) / 2.0;
                 let path = WorldRect {
                     min: Vec2::new(position.x - 16.0, position.y.min(center.y) - 16.0),
                     max: Vec2::new(position.x + 16.0, position.y.max(center.y) + 16.0),
@@ -1279,19 +1373,19 @@ mod tests {
         }
         assert!(
             has_clear_approach,
-            "at least one spawn needs a straight, unobstructed approach to the trap"
+            "at least one spawn needs a straight, unobstructed approach to the overlap trigger"
         );
-        let mut traps = app.world_mut().query::<&OneShotTrap>();
-        assert_eq!(traps.iter(app.world()).count(), 4);
+        let mut overlap_triggers = app.world_mut().query::<&OverlapTrigger>();
+        assert_eq!(overlap_triggers.iter(app.world()).count(), 4);
 
         let witch = fixture_player_entity(&mut app, PlayerId::One);
         let mut segment = app
             .world_mut()
             .get_mut::<PlayerMovementSegment>(witch)
             .expect("Witch should have a movement segment");
-        let center_x = (trap_bounds.min.x + trap_bounds.max.x) / 2.0;
-        segment.start = Vec2::new(center_x, trap_bounds.min.y - 32.0);
-        segment.end = Vec2::new(center_x, trap_bounds.max.y + 32.0);
+        let center_x = (overlap_trigger_bounds.min.x + overlap_trigger_bounds.max.x) / 2.0;
+        segment.start = Vec2::new(center_x, overlap_trigger_bounds.min.y - 32.0);
+        segment.end = Vec2::new(center_x, overlap_trigger_bounds.max.y + 32.0);
         set_frame_delta(&mut app, Duration::ZERO);
 
         assert_eq!(
@@ -1300,11 +1394,12 @@ mod tests {
                 .movement(PlayerId::One),
             MovementTransform::Rotate180
         );
-        let mut traps = app.world_mut().query::<&OneShotTrap>();
+        let mut overlap_triggers = app.world_mut().query::<&OverlapTrigger>();
         assert!(
-            traps
+            overlap_triggers
                 .iter(app.world())
-                .any(|trap| trap.id == trap_id && trap.consumed)
+                .any(|overlap_trigger| overlap_trigger.id == overlap_trigger_id
+                    && overlap_trigger.activated)
         );
 
         app.world_mut()
@@ -1316,7 +1411,7 @@ mod tests {
                 .resource::<InputMappings>()
                 .movement(PlayerId::One),
             MovementTransform::Identity,
-            "a consumed default trap must not reapply its feature"
+            "an activated default overlap trigger must not reapply its feature"
         );
     }
 
@@ -1402,23 +1497,23 @@ mod tests {
             .world_mut()
             .query_filtered::<&BarrierState, Without<Sprite>>();
         assert_eq!(stones.single(app.world()).unwrap().id.object(), 15);
-        let mut traps: Vec<_> = app
+        let mut overlap_triggers: Vec<_> = app
             .world_mut()
-            .query::<(&OneShotTrap, Has<Sprite>)>()
+            .query::<(&OverlapTrigger, Has<Sprite>)>()
             .iter(app.world())
-            .map(|(trap, has_sprite)| {
+            .map(|(overlap_trigger, has_sprite)| {
                 (
-                    trap.id,
-                    trap.feature_id.as_str().to_owned(),
-                    trap.bounds.max - trap.bounds.min,
-                    trap.consumed,
+                    overlap_trigger.id,
+                    overlap_trigger.feature_id.as_str().to_owned(),
+                    overlap_trigger.bounds.max - overlap_trigger.bounds.min,
+                    overlap_trigger.activated,
                     has_sprite,
                 )
             })
             .collect();
-        traps.sort_by_key(|(id, ..)| *id);
+        overlap_triggers.sort_by_key(|(id, ..)| *id);
         assert_eq!(
-            traps,
+            overlap_triggers,
             [
                 (
                     StableObjectId::new(LevelId::new(7), 5),
@@ -1528,9 +1623,9 @@ mod tests {
                         resources.cooldown_remaining_seconds = 2.0;
                     }
                 }
-                let mut traps = world.query::<&mut OneShotTrap>();
-                for mut trap in traps.iter_mut(world) {
-                    trap.consumed = true;
+                let mut overlap_triggers = world.query::<&mut OverlapTrigger>();
+                for mut overlap_trigger in overlap_triggers.iter_mut(world) {
+                    overlap_trigger.activated = true;
                 }
                 let mut barriers = world.query::<(Entity, &BarrierState)>();
                 let barrier = barriers
@@ -1583,9 +1678,9 @@ mod tests {
             );
             assert!(
                 app.world_mut()
-                    .query::<&OneShotTrap>()
+                    .query::<&OverlapTrigger>()
                     .iter(app.world())
-                    .all(|trap| !trap.consumed)
+                    .all(|overlap_trigger| !overlap_trigger.activated)
             );
         }
     }
@@ -1658,25 +1753,25 @@ mod tests {
     }
 
     #[test]
-    fn trap_feature_activation_preserves_static_terrain_blend_field() {
+    fn overlap_trigger_feature_activation_preserves_static_terrain_blend_field() {
         let config = LevelLifecycleConfig {
             definition_path: "assets/fixtures/level-schema.tmx".into(),
             asset_path: "fixtures/level-schema.tmx".into(),
             ..default()
         };
         let (mut app, definition) = m2_fixture_test_app(config);
-        let (trap_id, trap_bounds) = definition
+        let (overlap_trigger_id, overlap_trigger_bounds) = definition
             .objects
             .iter()
             .find_map(|object| match object {
-                LevelObject::Trap {
+                LevelObject::OverlapTrigger {
                     id,
                     feature_id,
                     bounds,
                 } if feature_id.as_str() == "swap_abilities" => Some((*id, *bounds)),
                 _ => None,
             })
-            .expect("fixture should contain a swap trap");
+            .expect("fixture should contain a swap overlap trigger");
         let field = TerrainBlendField::from_level(
             &definition,
             &TerrainTextureRegistry::default(),
@@ -1695,23 +1790,24 @@ mod tests {
             .world_mut()
             .get_mut::<PlayerMovementSegment>(player)
             .expect("Witch should have a movement segment");
-        let center_x = (trap_bounds.min.x + trap_bounds.max.x) / 2.0;
-        segment.start = Vec2::new(center_x, trap_bounds.min.y - 32.0);
-        segment.end = Vec2::new(center_x, trap_bounds.max.y + 32.0);
+        let center_x = (overlap_trigger_bounds.min.x + overlap_trigger_bounds.max.x) / 2.0;
+        segment.start = Vec2::new(center_x, overlap_trigger_bounds.min.y - 32.0);
+        segment.end = Vec2::new(center_x, overlap_trigger_bounds.max.y + 32.0);
         set_frame_delta(&mut app, Duration::ZERO);
 
-        let mut traps = app.world_mut().query::<&OneShotTrap>();
+        let mut overlap_triggers = app.world_mut().query::<&OverlapTrigger>();
         assert!(
-            traps
+            overlap_triggers
                 .iter(app.world())
-                .any(|trap| trap.id == trap_id && trap.consumed)
+                .any(|overlap_trigger| overlap_trigger.id == overlap_trigger_id
+                    && overlap_trigger.activated)
         );
         let after = app
             .world()
             .resource::<LevelLifecycle>()
             .terrain_blend_field
             .as_ref()
-            .expect("trap activation should keep the active terrain field")
+            .expect("overlap trigger activation should keep the active terrain field")
             .to_weight_image()
             .expect("active blend field should remain serializable")
             .data
@@ -1853,22 +1949,26 @@ mod tests {
             ..default()
         };
         let (mut app, definition) = m2_fixture_test_app(config);
-        let (trap_id, trap_bounds) = definition
+        let (overlap_trigger_id, overlap_trigger_bounds) = definition
             .objects
             .iter()
             .find_map(|object| match object {
-                LevelObject::Trap { id, bounds, .. } if id.object() == 5 => Some((*id, *bounds)),
+                LevelObject::OverlapTrigger { id, bounds, .. } if id.object() == 5 => {
+                    Some((*id, *bounds))
+                }
                 _ => None,
             })
-            .expect("schema fixture should have an invert trap");
+            .expect("schema fixture should have an invert overlap trigger");
         let (swap_id, swap_bounds) = definition
             .objects
             .iter()
             .find_map(|object| match object {
-                LevelObject::Trap { id, bounds, .. } if id.object() == 6 => Some((*id, *bounds)),
+                LevelObject::OverlapTrigger { id, bounds, .. } if id.object() == 6 => {
+                    Some((*id, *bounds))
+                }
                 _ => None,
             })
-            .expect("schema fixture should have a swap trap");
+            .expect("schema fixture should have a swap overlap trigger");
         let barrier = definition
             .objects
             .iter()
@@ -1899,8 +1999,8 @@ mod tests {
             .world_mut()
             .get_mut::<PlayerMovementSegment>(witch)
             .expect("Witch should have a movement segment");
-        witch_segment.start = trap_bounds.min - Vec2::X * 32.0;
-        witch_segment.end = trap_bounds.max + Vec2::X * 32.0;
+        witch_segment.start = overlap_trigger_bounds.min - Vec2::X * 32.0;
+        witch_segment.end = overlap_trigger_bounds.max + Vec2::X * 32.0;
         let druid = fixture_player_entity(&mut app, PlayerId::Two);
         let mut druid_segment = app
             .world_mut()
@@ -1951,16 +2051,17 @@ mod tests {
                 .take_pending()
                 .is_empty()
         );
-        let mut traps = app.world_mut().query::<&OneShotTrap>();
+        let mut overlap_triggers = app.world_mut().query::<&OverlapTrigger>();
         assert!(
-            traps
+            overlap_triggers
                 .iter(app.world())
-                .any(|trap| trap.id == trap_id && trap.consumed)
+                .any(|overlap_trigger| overlap_trigger.id == overlap_trigger_id
+                    && overlap_trigger.activated)
         );
         assert!(
-            traps
+            overlap_triggers
                 .iter(app.world())
-                .any(|trap| trap.id == swap_id && trap.consumed)
+                .any(|overlap_trigger| overlap_trigger.id == swap_id && overlap_trigger.activated)
         );
         assert_eq!(
             movement_labels(app.world_mut(), PlayerId::One),
@@ -2083,8 +2184,12 @@ mod tests {
             );
             let mut projectiles = app.world_mut().query::<&Projectile>();
             assert_eq!(projectiles.iter(app.world()).count(), 0);
-            let mut traps = app.world_mut().query::<&OneShotTrap>();
-            assert!(traps.iter(app.world()).all(|trap| !trap.consumed));
+            let mut overlap_triggers = app.world_mut().query::<&OverlapTrigger>();
+            assert!(
+                overlap_triggers
+                    .iter(app.world())
+                    .all(|overlap_trigger| !overlap_trigger.activated)
+            );
         }
     }
 }

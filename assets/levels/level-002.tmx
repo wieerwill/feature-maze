@@ -249,7 +249,7 @@
     <property name="color" value="blue"/>
    </properties>
   </object>
-  <object id="96" name="Ability Exchange Trap" type="Trap" x="512" y="736" width="64" height="32">
+  <object id="96" name="Ability exchange overlap trigger" type="OverlapTrigger" x="512" y="736" width="64" height="32">
    <properties>
     <property name="feature_id" value="swap_abilities"/>
    </properties>
